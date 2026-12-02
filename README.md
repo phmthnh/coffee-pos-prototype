@@ -1,21 +1,19 @@
 # Quầy Cà Phê
 
-Prototype bán hàng, đặt món tại bàn, pha chế và quản lý dành cho vòng kiểm thử trước khi làm ứng dụng. [Mở bản GitHub Pages](https://phmthnh.github.io/coffee-pos-prototype/).
+Prototype bán hàng tại quầy, pha chế, nhận đồ bằng chip rung và quản lý dành cho vòng kiểm thử trước khi làm ứng dụng. [Mở bản GitHub Pages](https://phmthnh.github.io/coffee-pos-prototype/).
 
 ## Chạy và kiểm thử
 
 - Chạy ở máy phát triển với `python -m http.server 8765 --bind 127.0.0.1` rồi mở [bản cục bộ](http://127.0.0.1:8765/). Trang và WebAssembly được phục vụ qua HTTP.
 - **Bán hàng**. Chọn món và chip rung cho khách. Xem lại đơn trước khi xác nhận thu tiền. Nút **Quay lại sửa đơn** đóng bản xem trước và giữ nguyên giỏ.
-- **Khách hàng**. Màn hình quầy hiển thị chip, giờ dự kiến và trạng thái mời nhận đồ. Chế độ dữ liệu mẫu có luồng đặt món để thử. **Đơn tại quầy** hiển thị giỏ POS. Dùng **Mở màn hình quầy** để kiểm tra đồng bộ ở tab thứ hai cùng trình duyệt. Tham số `view=guest` hiển thị riêng màn hình cho khách, ví dụ [đặt món bàn 09](https://phmthnh.github.io/coffee-pos-prototype/?role=customer&view=guest&table=B%C3%A0n%2009).
+- **Khách hàng**. Màn hình quầy hiển thị chip, giờ dự kiến và trạng thái mời nhận đồ. Chế độ dữ liệu mẫu có luồng đặt món để thử. [Mở màn hình nhận đồ](https://phmthnh.github.io/coffee-pos-prototype/?role=customer&tab=counter&view=guest&live=1).
 - **Quản lý → Báo cáo**. Lọc sổ bán hàng theo ngày và kênh hoặc tải CSV. Doanh thu, giá vốn theo BOM và phí được ghi tại thời điểm đặt đơn. Mô hình P&L nằm trong mục dự phóng với dữ liệu mẫu. Phí kênh, phí thanh toán và thuế sử dụng tham số của prototype.
 - **Quản lý → Giá & định lượng**. Nhập đơn giá VND theo đơn vị tồn kho, ngày và nguồn từ báo giá của nhà cung cấp. Báo giá mới nhất cập nhật giá tham chiếu. Nhập phiếu mua hàng để cập nhật giá WAC.
 - **Quản trị → Cơ sở dữ liệu**. Chạy đối soát 100, 1.000 hoặc 5.000 đơn mẫu trên SQLite riêng. Bài kiểm thử kiểm tra số bản ghi, tổng tiền, chi tiết món và tính toàn vẹn. Có thể tải file SQLite của dữ liệu phiên làm việc.
 
 ## Cơ sở dữ liệu
 
-SQLite WebAssembly chạy trong trình duyệt và lưu bản nhị phân qua IndexedDB. Một lần ghi đơn gồm đơn hàng, chi tiết món, biến động tồn kho và trạng thái ứng dụng. Sổ bán hàng tổng hợp từ bảng `orders` và loại đơn mẫu. Giá dùng số nguyên VND, tồn kho dùng đơn vị phần triệu. Ngày báo cáo theo múi giờ Việt Nam.
-
-Dữ liệu gắn với địa chỉ web và hồ sơ trình duyệt. Hai tab cùng địa chỉ và hồ sơ có thể đồng bộ. Đồng bộ giữa điện thoại và máy POS cần cơ sở dữ liệu dùng chung qua một API. Bản web mô phỏng thanh toán, kiểm soát vai trò và yêu cầu hóa đơn.
+Turso giữ dữ liệu hoạt động dùng chung. SQLite WebAssembly đọc dữ liệu được phép xem để hiển thị báo cáo. Chế độ dữ liệu mẫu dùng SQLite trong trình duyệt và lưu riêng theo hồ sơ trên thiết bị. Giá dùng số nguyên VND, tồn kho dùng đơn vị phần triệu và ngày báo cáo theo múi giờ Việt Nam.
 
 [Kịch bản Microsoft SQL Server](database/fnb_sqlserver_schema_and_test.sql) thuộc thiết kế cho chặng ứng dụng có backend. Trang web dùng SQLite.
 
@@ -23,7 +21,7 @@ Dữ liệu gắn với địa chỉ web và hồ sơ trình duyệt. Hai tab c�
 
 - **Bán hàng → Chip rung** hiển thị đơn đang pha và đã sẵn sàng, rồi trả chip về danh sách trống khi đã giao. **Pha chế** hiển thị thẻ đơn và thời gian chờ. **Vận chuyển** gom đơn GrabFood và ShopeeFood, cho phép ghi người nhận, địa chỉ, mã đối tác, tài xế và xác nhận bàn giao sau khi pha xong.
 - **Hiện VietQR** đưa số tiền và mã lên màn hình quầy. Thu ngân xác nhận sau khi đối chiếu tiền. **Thu tiền mặt** hiển thị số tiền và phương thức trên màn hình quầy. Mã QR mặc định là minh họa. Nếu nhập thông tin người nhận trong **Cài đặt chung**, ảnh VietQR được tạo bằng Quick Link.
-- **Quản lý → Thực đơn & ưu đãi** cho phép thêm món, dùng lại định lượng, sửa giá và ảnh, ẩn hoặc mở bán, và đặt lịch ưu đãi theo ngày. Các chỉnh sửa này lưu trong SQLite của quầy. Ảnh minh họa mặc định được phục vụ cùng trang GitHub Pages.
+- **Quản lý → Thực đơn & ưu đãi** cho phép thêm món, dùng lại định lượng, sửa giá và ảnh, ẩn hoặc mở bán, và đặt lịch ưu đãi theo ngày. Trong phiên có đăng nhập, các chỉnh sửa này lưu dùng chung trên Turso. Ảnh minh họa mặc định được phục vụ cùng trang GitHub Pages.
 
 ## Đăng nhập và dữ liệu dùng chung
 

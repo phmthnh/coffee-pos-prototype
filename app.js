@@ -950,7 +950,6 @@
     }
     try {
       await window.FnBSQL.flush();
-      operations.syncCredits();
       return true;
     } catch {
       return false;

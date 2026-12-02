@@ -10,8 +10,6 @@
   const stored = (storage, name) => {
     try { return storage.getItem(name) || ''; } catch { return ''; }
   };
-  const endpointStorage = 'cafe-shared-endpoint';
-  const keyStorage = 'cafe-shared-key';
   const screenStorage = 'cafe-counter-screen';
   const counterStorage = 'cafe-counter-payment';
 
@@ -22,13 +20,10 @@
       `<option value="${escapeHtml(value)}"${selected === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('');
     const closeButton = '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Đóng</button>';
     const submitButton = (form, label) => `<button type="submit" form="${form}" class="btn-touch btn-primary">${label}</button>`;
-    let endpoint = stored(localStorage, endpointStorage);
-    let key = stored(sessionStorage, keyStorage);
     let screenId = stored(sessionStorage, screenStorage);
     let remoteScreen;
     let remoteDisplay = null;
     let remoteUnavailable = false;
-    let creditSyncRunning = false;
     let displayUpdate = Promise.resolve();
     const counterChannel = 'BroadcastChannel' in window ? new BroadcastChannel('cafe-counter-payment') : null;
 
@@ -45,7 +40,7 @@
     function activeCredentials() {
       return window.CafeCloud?.isActive()
         ? { endpoint:window.CafeCloud.endpoint, key:window.CafeCloud.token() }
-        : { endpoint, key };
+        : { endpoint:'', key:'' };
     }
     function connected() { const current=activeCredentials(); return Boolean(current.key && current.endpoint); }
 
@@ -99,12 +94,9 @@
         if (!form.elements[name] || document.activeElement === form.elements[name]) continue;
         if (!form.dataset.dirty) form.elements[name].value = value;
       }
-      const shared = $('sharedSettingsForm');
-      if (document.activeElement !== shared.elements.endpoint && !shared.dataset.dirty) shared.elements.endpoint.value = endpoint;
-      const remaining = state().completedOrders.filter(order => order.sharedMemberId && !order.loyaltySynced).length;
-      $('sharedSettingsStatus').textContent = (key && endpoint ? 'Đã kết nối trong phiên này.' : 'Chưa có phiên máy chủ dùng chung.')
-        + (remaining ? ' Điểm của ' + remaining + ' đơn đang chờ đồng bộ.' : '');
-      $('disconnectShared').disabled = !endpoint;
+      $('sharedSettingsStatus').textContent = window.CafeCloud?.isActive()
+        ? 'Phiên này dùng Turso để đồng bộ hồ sơ, đơn hàng và hàng đợi nhận đồ.'
+        : 'Phiên dữ liệu mẫu lưu trên thiết bị. Mở Đăng nhập để dùng tài khoản nhân viên.';
     }
 
     function setSettingsEvents() {
@@ -124,31 +116,6 @@
           delete form.dataset.dirty;
           $('storeSettingsStatus').textContent = 'Đã lưu cài đặt tại quầy này.';
         });
-      };
-      const shared = $('sharedSettingsForm');
-      shared.oninput = () => { shared.dataset.dirty = '1'; };
-      shared.onsubmit = event => {
-        event.preventDefault();
-        submit(shared, async data => {
-          const next = { endpoint: baseUrl(data.endpoint.trim()), key: data.key.trim() };
-          if (next.key.length < 24) throw new Error('Nhập khóa truy cập nhân viên.');
-          await request('/session', {}, next);
-          endpoint = next.endpoint;
-          key = next.key;
-          localStorage.setItem(endpointStorage, endpoint);
-          sessionStorage.setItem(keyStorage, key);
-          shared.elements.key.value = '';
-          delete shared.dataset.dirty;
-          renderSettings();
-          syncCredits();
-        });
-      };
-      $('disconnectShared').onclick = () => {
-        endpoint = key = '';
-        localStorage.removeItem(endpointStorage);
-        sessionStorage.removeItem(keyStorage);
-        delete shared.dataset.dirty;
-        renderSettings();
       };
     }
 
@@ -321,7 +288,7 @@
         customerName: shared ? 'Khách thành viên' : member?.name || 'Khách lẻ',
         customerPhone: shared ? '' : member?.phone || '',
         customerTier: member?.tier || '',
-        sharedMember: shared && member ? { id: member.id, tier: member.tier, discountPct: member.discountPct, endpoint } : null
+        sharedMember: shared && member ? { id: member.id, tier: member.tier, discountPct: member.discountPct, endpoint: activeCredentials().endpoint } : null
       });
       window.closeModal('dynamicActionModal');
     }
@@ -388,22 +355,6 @@
       };
       $('createVip').onclick = () => editMember(null, form.elements.phone.value, shared);
       if ($('detachVip')) $('detachVip').onclick = () => attachMember(null, false);
-    }
-
-    async function syncCredits() {
-      if (window.CafeCloud?.isActive() || !endpoint || !key || creditSyncRunning) return;
-      creditSyncRunning = true;
-      try {
-        for (const order of state().completedOrders.filter(entry => entry.sharedMemberId && !entry.loyaltySynced && entry.loyaltyEndpoint === endpoint)) {
-          await request('/credits', { method: 'POST', body: { orderId: order.id, memberId: order.sharedMemberId, total: order.total } });
-          window.FnBDB.acknowledgeLoyalty(order.id);
-          await window.FnBSQL.flush();
-        }
-      } catch {
-        // The recorded order stays queued until a connected session can retry it.
-      } finally {
-        creditSyncRunning = false;
-      }
     }
 
     function paymentSnapshot(method, phase, cart, total, existing) {
@@ -627,12 +578,10 @@
         setTimeout(pollCounter, 2000);
       }
       pollCounter();
-      setInterval(syncCredits, 15000);
-      window.addEventListener('online', syncCredits);
-      syncCredits();
+
     }
 
     return { bind, settings, applyStoreSettings, renderSettings, renderDelivery, renderCatalog, renderPickup, openMembers, openOffers,
-      showPayment, publishCounter, paymentSnapshot, clearPendingPayment, counterUrl, renderCounter, syncCredits };
+      showPayment, publishCounter, paymentSnapshot, clearPendingPayment, counterUrl, renderCounter };
   };
 })(window);

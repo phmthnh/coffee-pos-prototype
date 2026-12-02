@@ -764,12 +764,7 @@
             </section>
             <section class="erp-card">
               <header class="erp-card-header"><h2 class="erp-card-title">Hệ thống dùng chung</h2></header>
-              <form id="sharedSettingsForm" class="ops-form">
-                <label>Địa chỉ máy chủ HTTPS<input name="endpoint" type="url" placeholder="https://…" /></label>
-                <label>Khóa truy cập nhân viên<input name="key" type="password" autocomplete="off" minlength="24" /></label>
-                <p class="form-note">Khóa dùng cho phiên làm việc này. Hồ sơ VIP thật được tra cứu và lưu trên máy chủ.</p>
-                <div class="ops-form-actions"><button type="submit" class="btn-touch btn-primary">Kết nối</button><button type="button" class="btn-touch btn-outline" id="disconnectShared">Ngắt kết nối</button><output id="sharedSettingsStatus" aria-live="polite"></output></div>
-              </form>
+              <div class="ops-form"><p class="form-note" id="sharedSettingsStatus"></p></div>
             </section>
           </div>
         </div>
@@ -819,7 +814,7 @@
           <div class="erp-scroll-page">
             <section class="erp-card ledger-card">
               <div class="erp-card-header">
-                <div><h2 class="erp-card-title">SQLite</h2><p>Dữ liệu lưu theo trình duyệt. Các tab cùng địa chỉ web đồng bộ sau khi ghi.</p></div>
+                <div><h2 class="erp-card-title">SQLite</h2><p>Tải bản sao dữ liệu đang hiển thị hoặc chạy đối soát với đơn mẫu.</p></div>
                 <button type="button" class="btn-touch btn-outline" onclick="window.downloadSqlite()">Tải bản sao SQLite</button>
               </div>
               <div class="sql-test">
@@ -1104,11 +1099,11 @@
 
   <!-- Scripts: Database Seed & Core Calculation Engine + Full Interactive App -->
   <script src="vendor/sql-wasm.js"></script>
-  <script src="sql-engine.js?v=5"></script>
+  <script src="sql-engine.js?v=6"></script>
   <script src="db-seed.js?v=5"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="operations.js?v=5"></script>
+  <script src="operations.js?v=6"></script>
   <script src="cloud-store.js"></script>
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

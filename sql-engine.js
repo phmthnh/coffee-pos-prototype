@@ -324,8 +324,9 @@
     report: (from, to, channelCode) => ledger(cloudDb || db, from, to, channelCode),
     quotes: id => getRows(cloudDb || db, 'SELECT * FROM market_quotes WHERE ingredient_id = ? ORDER BY quoted_on DESC, sequence DESC', [id]),
     export: () => {
-      const binary = db.export();
-      db.run('PRAGMA foreign_keys = ON');
+      const source = cloudDb || db;
+      const binary = source.export();
+      source.run('PRAGMA foreign_keys = ON');
       return binary;
     }
   };
