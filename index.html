@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="vi" data-theme="dark">
+<html lang="vi" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HIGHLANDS / TCH ENTERPRISE POS &amp; ERP (.NET Prototype) — Hybrid Touch + Keyboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quầy Cà Phê · POS &amp; Quản lý</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -14,18 +14,14 @@
          ==================================================================== -->
     <header class="top-navbar">
       <div class="brand-cluster">
-        <div class="brand-logo" title="Highlands / The Coffee House Enterprise POS & ERP">HC</div>
+        <div class="brand-logo" title="Quầy Cà Phê">QC</div>
         <div class="brand-titles">
           <div class="brand-title-main">
-            <span>HIGHLANDS / TCH ENTERPRISE POS &amp; ERP</span>
-            <span class="brand-badge">.NET 9 Hybrid Prototype</span>
+            <span>Quầy Cà Phê</span>
           </div>
           <div class="brand-subtitle">
             <span><span class="live-dot"></span> CN01 - Nguyễn Huệ Flagship</span>
-            <span>•</span>
-            <span id="liveClockDisplay" class="mono">24/11/2026 10:30:00</span>
-            <span>•</span>
-            <span id="activeShiftBadge">Ca Sáng: Thu ngân Lan</span>
+
           </div>
         </div>
       </div>
@@ -33,35 +29,34 @@
       <!-- 4-Role Switcher -->
       <nav class="role-switcher" aria-label="Bộ chuyển đổi 4 Vai trò">
         <button type="button" class="role-tab-btn active" data-role="staff" id="roleBtnStaff" onclick="window.switchRole && window.switchRole('staff')">
-          <span>☕ 1. Nhân Viên POS &amp; KDS</span>
+          <span>Bán hàng</span>
           <span class="role-badge-count" id="navKdsCount">3</span>
         </button>
         <button type="button" class="role-tab-btn" data-role="customer" id="roleBtnCustomer" onclick="window.switchRole && window.switchRole('customer')">
-          <span>📱 2. Khách Hàng (CFD &amp; QR)</span>
+          <span>Khách hàng</span>
         </button>
         <button type="button" class="role-tab-btn" data-role="manager" id="roleBtnManager" onclick="window.switchRole && window.switchRole('manager')">
-          <span>📊 3. Quản Lý (Kho / BOM / P&amp;L)</span>
+          <span>Quản lý</span>
           <span class="role-badge-count" id="navPriceAlertCount" style="background: var(--status-danger);">2</span>
         </button>
         <button type="button" class="role-tab-btn" data-role="admin" id="roleBtnAdmin" onclick="window.switchRole && window.switchRole('admin')">
-          <span>🛡️ 4. System Admin (RBAC / Sync)</span>
+          <span>Quản trị</span>
         </button>
       </nav>
 
       <!-- Global Utilities -->
       <div class="top-utilities">
         <button type="button" class="util-btn" id="btnMultiWindowSync" onclick="window.openDualWindow && window.openDualWindow()" title="Mở cửa sổ phụ CFD / KDS đồng bộ Realtime qua BroadcastChannel">
-          <span>🗗 Mở Cửa Sổ Phụ</span>
+          <span>Mở màn hình quầy</span>
         </button>
         <button type="button" class="util-btn" id="btnHotkeyGuide" onclick="window.openModal && window.openModal('hotkeyModal')" title="Bảng phím tắt F1-F12 & Thao tác chuột phải">
-          <span>⌨️ Phím Tắt</span>
-          <span class="kbd-badge">F1-F12</span>
+          <span>Phím tắt</span>
         </button>
         <button type="button" class="util-btn" id="btnToggleTheme" onclick="window.toggleTheme && window.toggleTheme()" title="Chuyển chế độ Sáng / Tối">
           <span id="themeIconText">☀️ Sáng/Tối</span>
         </button>
         <button type="button" class="util-btn highlight" id="btnOpenFeedback" onclick="window.openModal && window.openModal('feedbackModal')" title="Gửi góp ý trải nghiệm bản thử nghiệm Web Prototype">
-          <span>💬 Góp Ý Prototype</span>
+          <span>Góp ý</span>
         </button>
       </div>
     </header>
@@ -74,32 +69,31 @@
       <!-- ==================================================================
            ROLE 1: NHÂN VIÊN BÁN HÀNG / THU NGÂN / PHA CHẾ (DEFAULT ACTIVE)
            ================================================================== -->
-      <section class="role-view active" id="view-staff" data-role-view="staff">
+      <section class="role-view" id="view-staff" data-role-view="staff">
         <!-- Staff Sub-Navigation -->
         <div class="sub-nav-bar">
           <div class="sub-tabs">
             <button type="button" class="sub-tab-btn active" data-staff-tab="pos" onclick="window.switchStaffTab && window.switchStaffTab('pos')">
-              <span>🖥️ POS Bán Hàng Cảm Ứng + Phím Tắt</span>
+              <span>Nhận đơn</span>
               <span class="kbd-badge">F1</span>
             </button>
             <button type="button" class="sub-tab-btn" data-staff-tab="tables" onclick="window.switchStaffTab && window.switchStaffTab('tables')">
-              <span>🪑 Sơ Đồ Bàn &amp; Gộp/Chuyển Bàn</span>
+              <span>Bàn</span>
               <span class="kbd-badge">F4</span>
               <span class="status-pill info" id="occupiedTableCountBadge">5/16 Bàn</span>
             </button>
             <button type="button" class="sub-tab-btn" data-staff-tab="kds" onclick="window.switchStaffTab && window.switchStaffTab('kds')">
-              <span>🍹 Màn Hình KDS Quầy Bar &amp; In Tem Ly</span>
+              <span>Pha chế</span>
               <span class="status-pill warning" id="kdsPendingTabBadge">3 đơn chờ</span>
             </button>
             <button type="button" class="sub-tab-btn" data-staff-tab="zreport" onclick="window.switchStaffTab && window.switchStaffTab('zreport')">
-              <span>🧾 Kết Ca Z-Report &amp; Kiểm Đếm Tiền</span>
+              <span>Kết ca</span>
               <span class="kbd-badge">F12</span>
             </button>
           </div>
           <div style="display:flex; align-items:center; gap:10px; font-size:12px; color:var(--text-secondary);">
-            <span>💡 <strong>Mẹo Hybrid:</strong> Chạm trực tiếp `[S] [M] [L]` trên thẻ món, bấm `F1–F12`, hoặc <strong>Click Chuột Phải</strong> vào món/bàn!</span>
             <button type="button" class="util-btn" id="btnParkedOrders" onclick="window.openParkedOrdersModal && window.openParkedOrdersModal()">
-              <span>📌 Đơn Lưu Tạm (<span id="parkedCountText">1</span>)</span>
+              <span>Đơn lưu tạm (<span id="parkedCountText">1</span>)</span>
               <span class="kbd-badge">F8</span>
             </button>
           </div>
@@ -112,32 +106,32 @@
             <!-- Column 1: Touch Categories (>=56px Height) -->
             <aside class="pos-categories-col" id="posCategoriesList" aria-label="Danh mục thực đơn">
               <button type="button" class="cat-touch-btn active" data-category="ALL" onclick="window.filterCategory && window.filterCategory('ALL')">
-                <span class="cat-touch-left"><span class="cat-icon">🔥</span><span>Tất Cả Món</span></span>
+                <span class="cat-touch-left"><span class="cat-icon">🔥</span><span>Tất cả</span></span>
                 <span class="cat-count" id="catCountAll">20</span>
               </button>
               <button type="button" class="cat-touch-btn" data-category="COFFEE" onclick="window.filterCategory && window.filterCategory('COFFEE')">
-                <span class="cat-touch-left"><span class="cat-icon">☕</span><span>Cà Phê Phin &amp; Phindi</span></span>
+                <span class="cat-touch-left"><span class="cat-icon">☕</span><span>Cà phê</span></span>
                 <span class="cat-count">6</span>
               </button>
               <button type="button" class="cat-touch-btn" data-category="TEA" onclick="window.filterCategory && window.filterCategory('TEA')">
-                <span class="cat-touch-left"><span class="cat-icon">🍵</span><span>Trà Sen &amp; Trà Trái Cây</span></span>
+                <span class="cat-touch-left"><span class="cat-icon">🍵</span><span>Trà</span></span>
                 <span class="cat-count">5</span>
               </button>
               <button type="button" class="cat-touch-btn" data-category="FREEZE" onclick="window.filterCategory && window.filterCategory('FREEZE')">
-                <span class="cat-touch-left"><span class="cat-icon">🧊</span><span>Freeze Đá Xay</span></span>
+                <span class="cat-touch-left"><span class="cat-icon">🧊</span><span>Freeze</span></span>
                 <span class="cat-count">4</span>
               </button>
               <button type="button" class="cat-touch-btn" data-category="PASTRY" onclick="window.filterCategory && window.filterCategory('PASTRY')">
-                <span class="cat-touch-left"><span class="cat-icon">🥐</span><span>Bánh Mì Que &amp; Bánh Ngọt</span></span>
+                <span class="cat-touch-left"><span class="cat-icon">🥐</span><span>Bánh</span></span>
                 <span class="cat-count">5</span>
               </button>
               <div style="margin-top:auto; padding-top:12px; border-top:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:8px;">
                 <button type="button" class="btn-touch btn-outline" style="width:100%; justify-content:space-between;" onclick="window.triggerOpenCashDrawer && window.triggerOpenCashDrawer()">
-                  <span>🗄️ Mở Két Tiền</span>
+                  <span>Mở két</span>
                   <span class="kbd-badge">F11</span>
                 </button>
                 <button type="button" class="btn-touch btn-outline" style="width:100%; justify-content:space-between;" onclick="window.reprintLastReceipt && window.reprintLastReceipt()">
-                  <span>🖨️ In Lại Bill Gần Nhất</span>
+                  <span>In lại phiếu</span>
                 </button>
               </div>
             </aside>
@@ -151,7 +145,7 @@
                     type="text"
                     id="posSearchInput"
                     class="search-input"
-                    placeholder="Tìm nhanh tên món hoặc gõ mã tắt SKU (VD: psd, bx, tsv, tdcs, bmq) + Enter..."
+                    placeholder="Tìm theo tên món hoặc mã SKU"
                     autocomplete="off"
                   />
                   <div class="search-hotkey-hint">
@@ -163,17 +157,17 @@
                 <!-- Channel Selector (F3) -->
                 <div class="channel-pill-group" id="posChannelGroup" title="Phím tắt F3 để chuyển nhanh hình thức đơn">
                   <button type="button" class="channel-pill-btn active" data-channel="DINE_IN" onclick="window.setOrderChannel && window.setOrderChannel('DINE_IN')">
-                    <span>🍽️ Tại Quán</span>
+                    <span>Tại quán</span>
                     <span class="kbd-badge">F3</span>
                   </button>
                   <button type="button" class="channel-pill-btn" data-channel="TAKEAWAY" onclick="window.setOrderChannel && window.setOrderChannel('TAKEAWAY')">
-                    <span>🛍️ Mang Đi</span>
+                    <span>Mang đi</span>
                   </button>
                   <button type="button" class="channel-pill-btn" data-channel="GRABFOOD" onclick="window.setOrderChannel && window.setOrderChannel('GRABFOOD')">
-                    <span>🛵 GrabFood (25%)</span>
+                    <span>GrabFood</span>
                   </button>
                   <button type="button" class="channel-pill-btn" data-channel="SHOPEEFOOD" onclick="window.setOrderChannel && window.setOrderChannel('SHOPEEFOOD')">
-                    <span>🧡 ShopeeFood</span>
+                    <span>ShopeeFood</span>
                   </button>
                 </div>
               </div>
@@ -181,106 +175,7 @@
               <!-- Menu Grid (Pre-populated & dynamically hydrated by app.js) -->
               <div class="pos-menu-scroll">
                 <div class="pos-items-grid" id="posMenuGrid">
-                  <!-- Default Fallback Items for immediate rich rendering -->
-                  <article class="product-touch-card" data-product-id="PROD-01" data-sku="psd">
-                    <div class="product-card-top">
-                      <div class="product-avatar">☕</div>
-                      <div class="product-meta-badges">
-                        <span class="sku-shortcut-tag">SKU: psd</span>
-                        <span class="margin-mini-tag">Lãi gộp: 74.2%</span>
-                      </div>
-                    </div>
-                    <div class="product-card-body">
-                      <h3 class="product-title">Phin Sữa Đá Highlands</h3>
-                      <div class="product-price-range">29.000đ • 39.000đ • 45.000đ</div>
-                    </div>
-                    <div class="size-quick-matrix">
-                      <button type="button" class="size-tap-btn" onclick="window.quickAddProduct && window.quickAddProduct('PROD-01','S')">
-                        <span class="size-label">S</span><span class="size-price">29k</span>
-                      </button>
-                      <button type="button" class="size-tap-btn default-size" onclick="window.quickAddProduct && window.quickAddProduct('PROD-01','M')">
-                        <span class="size-label">M ★</span><span class="size-price">39k</span>
-                      </button>
-                      <button type="button" class="size-tap-btn" onclick="window.quickAddProduct && window.quickAddProduct('PROD-01','L')">
-                        <span class="size-label">L</span><span class="size-price">45k</span>
-                      </button>
-                    </div>
-                  </article>
 
-                  <article class="product-touch-card" data-product-id="PROD-06" data-sku="tsv">
-                    <div class="product-card-top">
-                      <div class="product-avatar">🪷</div>
-                      <div class="product-meta-badges">
-                        <span class="sku-shortcut-tag">SKU: tsv</span>
-                        <span class="margin-mini-tag">Lãi gộp: 71.5%</span>
-                      </div>
-                    </div>
-                    <div class="product-card-body">
-                      <h3 class="product-title">Trà Sen Vàng (Củ Năng)</h3>
-                      <div class="product-price-range">45.000đ • 55.000đ • 65.000đ</div>
-                    </div>
-                    <div class="size-quick-matrix">
-                      <button type="button" class="size-tap-btn" onclick="window.quickAddProduct && window.quickAddProduct('PROD-06','S')">
-                        <span class="size-label">S</span><span class="size-price">45k</span>
-                      </button>
-                      <button type="button" class="size-tap-btn default-size" onclick="window.quickAddProduct && window.quickAddProduct('PROD-06','M')">
-                        <span class="size-label">M ★</span><span class="size-price">55k</span>
-                      </button>
-                      <button type="button" class="size-tap-btn" onclick="window.quickAddProduct && window.quickAddProduct('PROD-06','L')">
-                        <span class="size-label">L</span><span class="size-price">65k</span>
-                      </button>
-                    </div>
-                  </article>
-
-                  <article class="product-touch-card" data-product-id="PROD-07" data-sku="tdcs">
-                    <div class="product-card-top">
-                      <div class="product-avatar">🍑</div>
-                      <div class="product-meta-badges">
-                        <span class="sku-shortcut-tag">SKU: tdcs</span>
-                        <span class="margin-mini-tag">Lãi gộp: 73.0%</span>
-                      </div>
-                    </div>
-                    <div class="product-card-body">
-                      <h3 class="product-title">Trà Đào Cam Sả TCH</h3>
-                      <div class="product-price-range">45.000đ • 55.000đ • 65.000đ</div>
-                    </div>
-                    <div class="size-quick-matrix">
-                      <button type="button" class="size-tap-btn" onclick="window.quickAddProduct && window.quickAddProduct('PROD-07','S')">
-                        <span class="size-label">S</span><span class="size-price">45k</span>
-                      </button>
-                      <button type="button" class="size-tap-btn default-size" onclick="window.quickAddProduct && window.quickAddProduct('PROD-07','M')">
-                        <span class="size-label">M ★</span><span class="size-price">55k</span>
-                      </button>
-                      <button type="button" class="size-tap-btn" onclick="window.quickAddProduct && window.quickAddProduct('PROD-07','L')">
-                        <span class="size-label">L</span><span class="size-price">65k</span>
-                      </button>
-                    </div>
-                  </article>
-
-                  <article class="product-touch-card" data-product-id="PROD-11" data-sku="ftx">
-                    <div class="product-card-top">
-                      <div class="product-avatar">🍵</div>
-                      <div class="product-meta-badges">
-                        <span class="sku-shortcut-tag">SKU: ftx</span>
-                        <span class="margin-mini-tag">Lãi gộp: 69.8%</span>
-                      </div>
-                    </div>
-                    <div class="product-card-body">
-                      <h3 class="product-title">Freeze Trà Xanh Matcha</h3>
-                      <div class="product-price-range">55.000đ • 65.000đ • 75.000đ</div>
-                    </div>
-                    <div class="size-quick-matrix">
-                      <button type="button" class="size-tap-btn" onclick="window.quickAddProduct && window.quickAddProduct('PROD-11','S')">
-                        <span class="size-label">S</span><span class="size-price">55k</span>
-                      </button>
-                      <button type="button" class="size-tap-btn default-size" onclick="window.quickAddProduct && window.quickAddProduct('PROD-11','M')">
-                        <span class="size-label">M ★</span><span class="size-price">65k</span>
-                      </button>
-                      <button type="button" class="size-tap-btn" onclick="window.quickAddProduct && window.quickAddProduct('PROD-11','L')">
-                        <span class="size-label">L</span><span class="size-price">75k</span>
-                      </button>
-                    </div>
-                  </article>
                 </div>
               </div>
             </section>
@@ -359,17 +254,10 @@
 
               <!-- Ticket Footer: Quick Modifiers / Smart Cash / Checkout CTAs -->
               <div class="ticket-footer">
-                <!-- Smart Cash Denomination Buttons -->
-                <div style="display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--text-muted);">
-                  <span>💵 GỢI Ý TIỀN MẶT NHANH (1 CHẠM):</span>
-                  <span>Phím tắt: <span class="kbd-badge">+</span> <span class="kbd-badge">-</span> <span class="kbd-badge">Del</span></span>
-                </div>
-                <div class="smart-cash-row" id="smartCashDenominations">
-                  <button type="button" class="cash-denom-btn" onclick="window.quickCashCheckout && window.quickCashCheckout('EXACT')">Vừa đủ</button>
-                  <button type="button" class="cash-denom-btn" onclick="window.quickCashCheckout && window.quickCashCheckout(100000)">100.000đ</button>
-                  <button type="button" class="cash-denom-btn" onclick="window.quickCashCheckout && window.quickCashCheckout(200000)">200.000đ</button>
-                  <button type="button" class="cash-denom-btn" onclick="window.quickCashCheckout && window.quickCashCheckout(500000)">500.000đ</button>
-                </div>
+                <details class="cash-options">
+                  <summary>Mệnh giá tiền khách đưa</summary>
+                  <div class="smart-cash-row" id="smartCashDenominations"></div>
+                </details>
 
                 <!-- Order Function Actions (Voucher F6, Split F7, Hold F8, Clear) -->
                 <div class="ticket-quick-actions">
@@ -394,11 +282,11 @@
                 <!-- Totals Box -->
                 <div class="ticket-summary-box">
                   <div class="summary-line">
-                    <span>Tạm tính (<span id="cartTotalQty">2</span> món) — Giá vốn BOM: <strong class="mono" id="cartLiveBomCost">24.850đ</strong></span>
+                    <span>Tạm tính (<span id="cartTotalQty">0</span> món)</span>
                     <span class="mono" id="cartSubtotalText">114.000đ</span>
                   </div>
                   <div class="summary-line">
-                    <span>Giảm giá Voucher / Thành viên:</span>
+                    <span>Giảm giá</span>
                     <span class="mono" style="color:var(--status-success);" id="cartDiscountText">-20.000đ</span>
                   </div>
                   <div class="summary-line">
@@ -414,11 +302,11 @@
                 <!-- Dual Giant Checkout CTAs (F9 & F10) -->
                 <div class="checkout-cta-grid">
                   <button type="button" class="btn-checkout-big btn-cash-pay" id="btnPayCashF9" onclick="window.processPayment && window.processPayment('CASH')">
-                    <span>💵 TIỀN MẶT</span>
+                    <span>Tiền mặt</span>
                     <span class="kbd-badge">F9</span>
                   </button>
                   <button type="button" class="btn-checkout-big btn-qr-pay" id="btnPayQrF10" onclick="window.processPayment && window.processPayment('VIETQR')">
-                    <span>📱 VIETQR / THẺ</span>
+                    <span>VietQR thử nghiệm</span>
                     <span class="kbd-badge">F10</span>
                   </button>
                 </div>
@@ -549,129 +437,50 @@
            ROLE 2: KHÁCH HÀNG (CFD DUAL SCREEN & QR TABLE SELF-ORDERING)
            ================================================================== -->
       <section class="role-view" id="view-customer" data-role-view="customer">
-        <div class="sub-nav-bar">
-          <div class="sub-tabs">
-            <span style="font-weight:700; font-size:13px; color:var(--brand-accent);">✨ TRẢI NGHIỆM KHÁCH HÀNG ĐA ĐIỂM CHẠM:</span>
-            <span class="status-pill info">1. Màn hình phụ tại quầy Thu ngân (CFD Realtime)</span>
-            <span class="status-pill success">2. Quét QR Đặt món tại bàn &amp; Tra cứu điểm / Xuất Hóa đơn đỏ VAT</span>
-          </div>
-          <div style="display:flex; gap:8px;">
-            <button type="button" class="btn-touch btn-outline" onclick="window.openModal && window.openModal('vatInvoiceModal')">
-              <span>🧾 Yêu Cầu Xuất Hóa Đơn Điện Tử VAT</span>
-            </button>
+        <div class="customer-view-tabs" aria-label="Màn hình khách hàng">
+          <button type="button" class="sub-tab-btn active" data-customer-tab="menu" onclick="window.switchCustomerTab('menu')">Đặt món</button>
+          <button type="button" class="sub-tab-btn" data-customer-tab="counter" onclick="window.switchCustomerTab('counter')">Đơn tại quầy</button>
+        </div>
+        <div class="customer-page customer-menu-page" id="customerMenuPage">
+          <header class="customer-menu-header">
+            <div>
+              <h1>Thực đơn</h1>
+              <p>Chọn món và điều chỉnh theo khẩu vị.</p>
+            </div>
+            <label for="qrTableSelector">Vị trí
+              <select id="qrTableSelector" onchange="window.updateQrTableNumber(this.value)">
+                <option>Bàn 09</option><option>Bàn 10</option><option>Bàn 12</option><option>Kiosk 01</option>
+              </select>
+            </label>
+          </header>
+          <div class="customer-order-layout">
+            <div class="customer-menu" id="qrMobileMenuContainer"></div>
+            <aside class="customer-basket">
+              <h2>Giỏ hàng</h2>
+              <div id="qrBasketPreview"></div>
+              <div class="customer-total"><span>Tổng cộng</span><strong id="qrCartTotalAmount">0 đ</strong></div>
+              <button type="button" class="btn-touch btn-primary" id="qrReviewButton" onclick="window.openQrCartReviewModal()">Xem đơn (<span id="qrCartCount">0</span>)</button>
+              <p class="customer-order-status" id="qrOrderStatus" aria-live="polite"></p>
+              <details>
+                <summary>Tích điểm thành viên</summary>
+                <div class="customer-loyalty">
+                  <input type="tel" id="qrCustomerPhoneInput" placeholder="Số điện thoại" aria-label="Số điện thoại thành viên" />
+                  <button type="button" class="btn-touch btn-outline" onclick="window.lookupQrLoyaltyMember()">Tra cứu</button>
+                  <small id="qrLoyaltyStatusText" aria-live="polite"></small>
+                </div>
+              </details>
+              <button type="button" class="customer-invoice" onclick="window.openModal('vatInvoiceModal')">Yêu cầu hóa đơn</button>
+            </aside>
           </div>
         </div>
-
-        <div class="customer-split-showcase">
-          <!-- Left: Customer Facing Display (CFD) at Counter -->
-          <div class="cfd-screen-frame">
-            <div class="erp-card-header" style="background:linear-gradient(90deg, var(--brand-primary), #6D1419); color:#FFF;">
-              <div>
-                <div style="font-weight:800; font-size:15px;">🖥️ MÀN HÌNH PHỤ TẠI QUẦY THU NGÂN (CUSTOMER FACING DISPLAY - CFD)</div>
-                <div style="font-size:11px; opacity:0.88;">Tự động đồng bộ từng cú chạm từ máy POS Thu ngân theo thời gian thực</div>
-              </div>
-              <span class="status-pill success" style="background:rgba(0,0,0,0.35); color:#FFF;">🟢 LIVE SYNC</span>
-            </div>
-
-            <div class="cfd-body-grid">
-              <!-- CFD Cart Mirror -->
-              <div style="padding:16px; border-right:1px solid var(--border-subtle); display:flex; flex-direction:column; justify-content:space-between;">
-                <div>
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                    <span style="font-weight:800; font-size:14px;">ĐƠN HÀNG CỦA QUÝ KHÁCH</span>
-                    <span class="status-pill info" id="cfdOrderMetaBadge">#HD-1042 • Bàn 08</span>
-                  </div>
-                  <div id="cfdCartMirrorList" style="display:flex; flex-direction:column; gap:8px; max-height:280px; overflow-y:auto;">
-                    <!-- Synced from POS cart by app.js -->
-                  </div>
-                </div>
-
-                <!-- Upsell Suggestion Banner on CFD -->
-                <div style="margin-top:14px; padding:12px; border-radius:var(--radius-md); background:var(--brand-accent-light); border:1px solid var(--brand-accent); display:flex; align-items:center; justify-content:space-between; gap:10px;">
-                  <div>
-                    <div style="font-weight:800; font-size:13px; color:var(--brand-accent);">💡 GỢI Ý NÂNG SIZE TIẾT KIỆM!</div>
-                    <div style="font-size:12px;">Nâng ly Size M lên <strong>Size L (+40% thể tích)</strong> chỉ thêm <strong>+6.000đ</strong></div>
-                  </div>
-                  <button type="button" class="btn-touch btn-accent" onclick="window.triggerCfdUpsellSizeL && window.triggerCfdUpsellSizeL()">
-                    <span>+ Nâng Size L Ngay</span>
-                  </button>
-                </div>
-
-                <!-- CFD Totals -->
-                <div style="margin-top:12px; padding-top:12px; border-top:2px solid var(--border-strong); display:flex; justify-content:space-between; align-items:baseline;">
-                  <span style="font-weight:800; font-size:16px;">TỔNG THANH TOÁN:</span>
-                  <span class="mono" style="font-weight:800; font-size:26px; color:var(--brand-accent);" id="cfdGrandTotalDisplay">94.000đ</span>
-                </div>
-              </div>
-
-              <!-- CFD Right: Member Loyalty & Dynamic VietQR -->
-              <div style="padding:16px; display:flex; flex-direction:column; justify-content:space-between; align-items:center; text-align:center; background:var(--bg-surface-2);">
-                <div style="width:100%; padding:10px; border-radius:var(--radius-md); background:var(--bg-surface-1); border:1px solid var(--border-subtle);">
-                  <div style="font-size:11px; color:var(--text-muted); font-weight:700;">KHÁCH HÀNG THÀNH VIÊN</div>
-                  <div style="font-weight:800; font-size:14px; margin-top:2px;" id="cfdMemberName">👑 Nguyễn Văn Minh (Hạng VÀNG)</div>
-                  <div style="font-size:12px; color:var(--status-success);" id="cfdMemberPoints">1,250 Beans • Đã áp dụng Voucher -20.000đ</div>
-                </div>
-
-                <!-- Dynamic VietQR Code Box -->
-                <div style="margin:12px 0; padding:14px; background:#FFFFFF; color:#111; border-radius:16px; width:210px; box-shadow:var(--shadow-md);">
-                  <div style="font-weight:800; font-size:11px; color:#B22830; margin-bottom:6px;">VIETQR NAPAS 247 • TỰ ĐỘNG</div>
-                  <div id="cfdDynamicQrGraphic" style="width:150px; height:150px; margin:0 auto; background:repeating-conic-gradient(#111 0% 25%, #fff 0% 50%) 50% / 18px 18px; border:4px solid #111; border-radius:8px; display:flex; align-items:center; justify-content:center;">
-                    <span style="background:#FFF; padding:4px 8px; font-weight:800; font-size:11px; border:2px solid #B22830; border-radius:4px;">HC PAY</span>
-                  </div>
-                  <div class="mono" style="font-weight:800; font-size:14px; margin-top:8px;" id="cfdQrAmountText">94.000 VNĐ</div>
-                  <div style="font-size:10px; color:#555;">Nội dung: <span class="mono" id="cfdQrMemoText">HD1042 BAN08</span></div>
-                </div>
-
-                <div style="width:100%; font-size:12px; color:var(--text-secondary);">
-                  Trạng thái đơn: <strong style="color:var(--status-success);" id="cfdLiveOrderStatus">Đang chờ xác nhận thanh toán...</strong>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Right: Mobile QR Order at Table / Self-Ordering Kiosk Simulator -->
-          <div class="qr-phone-mockup">
-            <div style="padding:14px 16px; background:linear-gradient(135deg, #1C1613, #32241E); border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center;">
-              <div>
-                <div style="font-weight:800; font-size:14px; color:#FFF;">📱 QR ORDER TẠI BÀN • BÀN #09</div>
-                <div style="font-size:11px; color:var(--brand-accent);">Không cần tải App • Đặt món &amp; Thanh toán 30s</div>
-              </div>
-              <select id="qrTableSelector" class="market-price-input" style="width:100px; height:34px; font-size:12px;" onchange="window.updateQrTableNumber && window.updateQrTableNumber(this.value)">
-                <option value="Bàn 09">Bàn 09</option>
-                <option value="Bàn 10">Bàn 10</option>
-                <option value="Bàn 12">Bàn 12</option>
-                <option value="Kiosk #01">Kiosk #01</option>
-              </select>
-            </div>
-
-            <!-- Customer Loyalty Lookup inside Mobile QR -->
-            <div style="padding:10px 14px; background:var(--bg-surface-2); border-bottom:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:8px;">
-              <div style="display:flex; gap:8px;">
-                <input type="text" id="qrCustomerPhoneInput" class="search-input" style="height:36px; padding:0 12px; font-size:12px;" placeholder="Nhập SĐT tích điểm (VD: 0901234567)..." value="0901234567" />
-                <button type="button" class="btn-touch btn-outline" style="min-height:36px; padding:0 12px; font-size:12px;" onclick="window.lookupQrLoyaltyMember && window.lookupQrLoyaltyMember()">
-                  <span>Tra Cứu</span>
-                </button>
-              </div>
-              <div id="qrLoyaltyStatusText" style="font-size:11px; color:var(--text-secondary);"></div>
-            </div>
-
-            <!-- Mobile Menu List (All 22 Items + Category Filter) -->
-            <div id="qrMobileMenuContainer" style="flex:1; padding:12px 14px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; max-height:360px;">
-              <!-- Populated by app.js -->
-            </div>
-
-            <!-- Mobile QR Checkout Bar -->
-            <div style="padding:12px 14px; background:var(--bg-surface-2); border-top:1px solid var(--border-strong); display:flex; flex-direction:column; gap:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center;">
-                <button type="button" class="util-btn" style="padding:4px 10px; font-size:12px;" onclick="window.openQrCartReviewModal && window.openQrCartReviewModal()">
-                  <span>🛒 Xem/Sửa Giỏ QR (<span id="qrCartCount">2</span> món)</span>
-                </button>
-                <span class="mono" style="font-weight:800; font-size:18px; color:var(--brand-accent);" id="qrCartTotalAmount">104.000đ</span>
-              </div>
-              <button type="button" class="btn-touch btn-primary" style="width:100%; min-height:48px; font-size:14px;" onclick="window.submitCustomerQrOrder && window.submitCustomerQrOrder()">
-                <span>🚀 GỬI ĐƠN XUỐNG QUẦY BAR (KDS) &amp; THANH TOÁN</span>
-              </button>
-            </div>
+        <div class="customer-page customer-counter-page" id="customerCounterPage" hidden>
+          <header class="customer-menu-header">
+            <div><h1>Đơn tại quầy</h1><p id="cfdOrderMetaBadge"></p></div>
+          </header>
+          <div class="counter-summary">
+            <div id="cfdCartMirrorList"></div>
+            <div class="customer-total"><span>Tổng thanh toán</span><strong id="cfdGrandTotalDisplay">0 đ</strong></div>
+            <div class="counter-member"><span id="cfdMemberName"></span><span id="cfdMemberPoints"></span></div>
           </div>
         </div>
       </section>
@@ -683,25 +492,25 @@
         <div class="sub-nav-bar">
           <div class="sub-tabs">
             <button type="button" class="sub-tab-btn active" data-mgr-tab="dashboard" onclick="window.switchManagerTab && window.switchManagerTab('dashboard')">
-              <span>📈 1. Dashboard Thời Gian Thực</span>
+              <span>Tổng quan</span>
             </button>
             <button type="button" class="sub-tab-btn" data-mgr-tab="market-bom" onclick="window.switchManagerTab && window.switchManagerTab('market-bom')">
-              <span>🌾 2. Giá Thị Trường NVL &amp; Định Lượng BOM (Dynamic COGS)</span>
+              <span>Giá &amp; định lượng</span>
               <span class="status-pill danger" id="mgrPriceCreepBadge">2 Cảnh báo giá</span>
             </button>
             <button type="button" class="sub-tab-btn" data-mgr-tab="inventory" onclick="window.switchManagerTab && window.switchManagerTab('inventory')">
-              <span>📦 3. Kho Nhập-Xuất-Tồn &amp; Kiểm Kê Hao Hụt (AvT)</span>
+              <span>Kho</span>
             </button>
             <button type="button" class="sub-tab-btn" data-mgr-tab="payroll" onclick="window.switchManagerTab && window.switchManagerTab('payroll')">
-              <span>👥 4. Bảng Công Ca &amp; Tính Lương Tự Động</span>
+              <span>Nhân sự</span>
             </button>
             <button type="button" class="sub-tab-btn" data-mgr-tab="pnl" onclick="window.switchManagerTab && window.switchManagerTab('pnl')">
-              <span>💰 5. Báo Cáo Tài Chính Lãi/Lỗ (P&amp;L 11 Chỉ Tiêu)</span>
+              <span>Báo cáo</span>
             </button>
           </div>
           <div style="display:flex; gap:8px;">
-            <button type="button" class="btn-touch btn-accent" onclick="window.syncLiveCommodityMarketPrices && window.syncLiveCommodityMarketPrices()" title="Lấy giá cà phê, sữa, đường, trà mới nhất từ sàn hàng hóa & NCC B2B">
-              <span>🌐 Đồng Bộ Giá Thị Trường Hôm Nay</span>
+            <button type="button" class="btn-touch btn-accent" onclick="window.openMarketQuote && window.openMarketQuote()" title="Ghi nhận giá theo báo giá nhà cung cấp">
+              <span>Nhập báo giá</span>
             </button>
           </div>
         </div>
@@ -709,77 +518,19 @@
         <!-- MANAGER SUB-PANEL 3A: REALTIME OPERATIONAL DASHBOARD -->
         <div class="sub-panel active" id="mgr-panel-dashboard">
           <div class="erp-scroll-page">
-            <!-- Top 4 KPI Cards -->
-            <div class="kpi-cards-grid">
-              <div class="kpi-stat-card emerald">
-                <div class="kpi-label">DOANH THU THUẦN (NET REVENUE)</div>
-                <div class="kpi-value" id="kpiNetRevenue">812.450.000đ</div>
-                <div class="kpi-subtext"><span class="status-pill success">▲ +13.4%</span> <span>so với kỳ trước • Tự động cộng đơn POS</span></div>
+            <section class="erp-card ledger-card">
+              <div class="erp-card-header">
+                <div><h2 class="erp-card-title">Tổng quan bán hàng</h2><p>Số liệu từ sổ bán hàng trên thiết bị này.</p></div>
+                <button type="button" class="btn-touch btn-outline" onclick="window.switchManagerTab('pnl')">Mở sổ bán hàng</button>
               </div>
-              <div class="kpi-stat-card amber">
-                <div class="kpi-label">GIÁ VỐN HÀNG BÁN (DYNAMIC COGS %)</div>
-                <div class="kpi-value" id="kpiCogsPercent">28.8%</div>
-                <div class="kpi-subtext"><span>BOM Lý thuyết: <strong id="kpiTheoreticalCogs">27.6%</strong> | Hao hụt AvT: <strong id="kpiVarianceCogs">1.2%</strong></span></div>
+              <div class="ledger-metrics" id="dashboardSales"></div>
+              <div class="erp-table-wrap">
+                <table class="erp-table">
+                  <thead><tr><th>Kênh bán</th><th>Số đơn</th><th>Tổng thu</th><th>Phí kênh</th></tr></thead>
+                  <tbody id="mgrChannelMixBody"></tbody>
+                </table>
               </div>
-              <div class="kpi-stat-card blue">
-                <div class="kpi-label">PRIME COST (COGS + LƯƠNG NHÂN SỰ)</div>
-                <div class="kpi-value" id="kpiPrimeCostPercent">46.9%</div>
-                <div class="kpi-subtext"><span class="status-pill info">Chuẩn chuỗi F&amp;B &lt; 55%</span> <span>Lương ca: 18.1%</span></div>
-              </div>
-              <div class="kpi-stat-card">
-                <div class="kpi-label">LỢI NHUẬN RÒNG (NET PROFIT AFTER TAX)</div>
-                <div class="kpi-value" style="color:var(--status-success);" id="kpiNetProfit">142.850.000đ</div>
-                <div class="kpi-subtext"><span>Tỷ suất LN Ròng (Net Margin): <strong id="kpiNetMarginPercent">17.58%</strong></span></div>
-              </div>
-            </div>
-
-            <!-- Revenue by Channel & Top Selling Margin Analysis -->
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
-              <div class="erp-card">
-                <div class="erp-card-header">
-                  <h3 class="erp-card-title">📊 Cơ Cấu Doanh Thu &amp; Chiết Khấu Theo Kênh Bán</h3>
-                  <span class="status-pill info">Realtime Channel Mix</span>
-                </div>
-                <div class="erp-table-wrap">
-                  <table class="erp-table">
-                    <thead>
-                      <tr>
-                        <th>Kênh Bán Hàng</th>
-                        <th>Số Đơn</th>
-                        <th>Doanh Thu Gộp</th>
-                        <th>Phí Sàn / MDR</th>
-                        <th>Doanh Thu Thực Nhận</th>
-                      </tr>
-                    </thead>
-                    <tbody id="mgrChannelMixBody">
-                      <!-- Populated by app.js -->
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div class="erp-card">
-                <div class="erp-card-header">
-                  <h3 class="erp-card-title">🏆 Top Món Bán Chạy &amp; So Sánh Giá Vốn Kế Toán vs. Giá Thị Trường</h3>
-                </div>
-                <div class="erp-table-wrap">
-                  <table class="erp-table">
-                    <thead>
-                      <tr>
-                        <th>Tên Món (Size M)</th>
-                        <th>Giá Bán</th>
-                        <th>COGS Kế Toán</th>
-                        <th>COGS Thị Trường</th>
-                        <th>Biên Lãi Gộp</th>
-                      </tr>
-                    </thead>
-                    <tbody id="mgrTopProductsMarginBody">
-                      <!-- Populated by app.js -->
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+            </section>
           </div>
         </div>
 
@@ -790,15 +541,15 @@
             <div class="erp-card">
               <div class="erp-card-header">
                 <div>
-                  <h3 class="erp-card-title">🌾 BẢNG CẬP NHẬT GIÁ THỊ TRƯỜNG NGUYÊN VẬT LIỆU ĐẦU VÀO (LIVE COMMODITY &amp; B2B FEED)</h3>
-                  <p style="font-size:12px; color:var(--text-secondary);">Sửa trực tiếp cột <strong>Giá Thị Trường Mới Nhất</strong> hoặc bấm nút Đồng Bộ để hệ thống tính lại tức thì Giá vốn (COGS) của toàn bộ Menu &amp; Báo cáo P&amp;L!</p>
+                  <h3 class="erp-card-title">Báo giá nguyên liệu</h3>
+                  <p style="font-size:12px; color:var(--text-secondary);">Ghi giá theo đơn vị tồn kho, kèm nguồn và ngày báo giá. Giá bình quân thay đổi khi nhập kho.</p>
                 </div>
                 <div style="display:flex; gap:8px;">
                   <button type="button" class="btn-touch btn-outline" onclick="window.openPurchaseOrderModal && window.openPurchaseOrderModal()">
                     <span>📥 + Nhập Kho PO Mới (Cập Nhật Giá Bình Quân)</span>
                   </button>
-                  <button type="button" class="btn-touch btn-accent" onclick="window.syncLiveCommodityMarketPrices && window.syncLiveCommodityMarketPrices()">
-                    <span>⚡ Lấy Giá Thị Trường Mới Nhất (Sàn Tây Nguyên / B2B)</span>
+                  <button type="button" class="btn-touch btn-accent" onclick="window.openMarketQuote && window.openMarketQuote()">
+                    <span>Nhập báo giá</span>
                   </button>
                 </div>
               </div>
@@ -811,7 +562,7 @@
                       <th>ĐVT Chuẩn</th>
                       <th>Nguồn Tham Chiếu Giá</th>
                       <th>Giá Vốn Bình Quân (WAC)</th>
-                      <th>Giá Thị Trường Mới Nhất (Sửa Trực Tiếp)</th>
+                      <th>Giá tham chiếu</th>
                       <th>Biến Động (Price Creep)</th>
                     </tr>
                   </thead>
@@ -941,11 +692,31 @@
         <!-- MANAGER SUB-PANEL 3E: COMPREHENSIVE 11-LINE P&L FINANCIAL STATEMENT -->
         <div class="sub-panel" id="mgr-panel-pnl">
           <div class="erp-scroll-page">
+            <section class="erp-card ledger-card">
+              <div class="erp-card-header">
+                <div>
+                  <h2 class="erp-card-title">Sổ bán hàng</h2>
+                  <p>Đơn đã ghi nhận trên thiết bị này. Giá vốn và phí được chốt theo từng đơn.</p>
+                </div>
+                <button type="button" class="btn-touch btn-outline" onclick="window.exportSalesCsv()">Xuất CSV</button>
+              </div>
+              <form class="ledger-filters" id="ledgerFilters">
+                <label>Từ ngày<input id="ledgerFrom" type="date" /></label>
+                <label>Đến ngày<input id="ledgerTo" type="date" /></label>
+                <label>Kênh bán<select id="ledgerChannel"><option value="">Tất cả</option><option value="DINE_IN">Tại quán</option><option value="TAKEAWAY">Mang đi</option><option value="GRABFOOD">GrabFood</option><option value="SHOPEEFOOD">ShopeeFood</option></select></label>
+              </form>
+              <div id="ledgerSummary" class="ledger-metrics" aria-live="polite"></div>
+              <p id="ledgerFeeStatus" class="ledger-note"></p>
+              <div class="erp-table-wrap ledger-table">
+                <table class="erp-table"><thead><tr><th>Đơn</th><th>Thời gian</th><th>Kênh bán</th><th>Giảm giá</th><th>VAT ghi nhận</th><th>Tổng thu</th><th>Giá vốn WAC</th></tr></thead><tbody id="ledgerBody"></tbody></table>
+              </div>
+            </section>
+            <details class="scenario-report"><summary>Dự phóng P&amp;L với dữ liệu mẫu</summary>
             <div class="erp-card">
               <div class="erp-card-header">
                 <div>
-                  <h3 class="erp-card-title">💰 BÁO CÁO KẾT QUẢ KINH DOANH CHI TIẾT (P&amp;L STATEMENT — 11 CHỈ TIÊU CHUẨN F&amp;B)</h3>
-                  <p style="font-size:12px; color:var(--text-secondary);">Liên kết trực tiếp với Doanh thu POS, Giá vốn BOM, Giá thị trường nguyên liệu, Hao hụt kho AvT, Chi phí sàn Grab/Shopee, Bảng lương nhân sự, Chi phí cố định (Mặt bằng/Điện nước/Khấu hao) và Thuế!</p>
+                  <h3 class="erp-card-title">Báo cáo P&amp;L dự phóng</h3>
+                  <p style="font-size:12px; color:var(--text-secondary);">Dữ liệu mẫu về doanh thu lịch sử, chi phí vận hành, nhân sự và thuế giả lập.</p>
                 </div>
                 <div style="display:flex; gap:10px; align-items:center;">
                   <label style="font-size:12px; font-weight:700;">Chế độ tính Giá vốn (COGS):</label>
@@ -971,6 +742,7 @@
                 </table>
               </div>
             </div>
+            </details>
           </div>
         </div>
       </section>
@@ -982,21 +754,21 @@
         <div class="sub-nav-bar">
           <div class="sub-tabs">
             <button type="button" class="sub-tab-btn active" data-admin-tab="rbac" onclick="window.switchAdminTab && window.switchAdminTab('rbac')">
-              <span>🔐 1. Ma Trận Phân Quyền RBAC &amp; Mã PIN Quản Lý</span>
+              <span>Phân quyền thử nghiệm</span>
             </button>
             <button type="button" class="sub-tab-btn" data-admin-tab="sync" onclick="window.switchAdminTab && window.switchAdminTab('sync')">
-              <span>☁️ 2. Đồng Bộ Đa Chi Nhánh (Cloud-Edge Sync)</span>
+              <span>Cơ sở dữ liệu</span>
             </button>
             <button type="button" class="sub-tab-btn" data-admin-tab="audit" onclick="window.switchAdminTab && window.switchAdminTab('audit')">
-              <span>📜 3. Nhật Ký Hệ Thống Bất Biến (Audit Logs Before/After JSON)</span>
+              <span>Nhật ký</span>
             </button>
             <button type="button" class="sub-tab-btn" data-admin-tab="taxconfig" onclick="window.switchAdminTab && window.switchAdminTab('taxconfig')">
-              <span>⚙️ 4. Cấu Hình Thuế Suất &amp; Tham Số Toàn Hệ Thống</span>
+              <span>Cấu hình mô phỏng</span>
             </button>
           </div>
           <div style="display:flex; gap:8px;">
             <button type="button" class="btn-touch btn-outline" style="color:var(--status-danger);" onclick="window.resetAllPrototypeData && window.resetAllPrototypeData()">
-              <span>🔄 Reset Dữ Liệu Gốc Demo</span>
+              <span>Đặt lại dữ liệu thử nghiệm</span>
             </button>
           </div>
         </div>
@@ -1036,35 +808,21 @@
         <!-- ADMIN SUB-PANEL 4B: MULTI-BRANCH CLOUD-EDGE SYNC -->
         <div class="sub-panel" id="admin-panel-sync">
           <div class="erp-scroll-page">
-            <div class="erp-card">
+            <section class="erp-card ledger-card">
               <div class="erp-card-header">
-                <div>
-                  <h3 class="erp-card-title">☁️ GIÁM SÁT ĐỒNG BỘ DỮ LIỆU ĐA CHI NHÁNH (LOCAL-FIRST EDGE SQLITE &lt;-&gt; CLOUD POSTGRESQL)</h3>
-                  <p style="font-size:12px; color:var(--text-secondary);">Hỗ trợ bán hàng Offline 0ms tại cửa hàng khi đứt cáp Internet và tự động đồng bộ hàng đợi Outbox khi có mạng trở lại.</p>
+                <div><h2 class="erp-card-title">SQLite</h2><p>Dữ liệu lưu theo trình duyệt. Các tab cùng địa chỉ web đồng bộ sau khi ghi.</p></div>
+                <button type="button" class="btn-touch btn-outline" onclick="window.downloadSqlite()">Tải bản sao SQLite</button>
+              </div>
+              <div class="sql-test">
+                <h3>Kiểm thử tải sổ bán hàng</h3>
+                <p>Ghi đơn mẫu vào cơ sở dữ liệu riêng và đối soát tổng thu, chi tiết món và tính toàn vẹn.</p>
+                <div class="ledger-filters">
+                  <label>Số đơn<select id="sqlTestSize"><option value="100">100</option><option value="1000">1.000</option><option value="5000">5.000</option></select></label>
+                  <button type="button" class="btn-touch btn-primary" onclick="window.runSqlStress()">Chạy kiểm thử</button>
                 </div>
-                <button type="button" class="btn-touch btn-primary" onclick="window.forceCloudSyncAllBranches && window.forceCloudSyncAllBranches()">
-                  <span>🔄 Đồng Bộ Cưỡng Bức Toàn Chuỗi Ngay (F5)</span>
-                </button>
+                <output id="sqlTestResult" aria-live="polite"></output>
               </div>
-              <div class="erp-table-wrap">
-                <table class="erp-table">
-                  <thead>
-                    <tr>
-                      <th>Mã CN</th>
-                      <th>Tên Chi Nhánh</th>
-                      <th>Trạng Thái Kết Nối</th>
-                      <th>Độ Trễ</th>
-                      <th>Hàng Đợi Outbox</th>
-                      <th>Phiên Bản Menu &amp; Giá</th>
-                      <th>Thao Tác</th>
-                    </tr>
-                  </thead>
-                  <tbody id="branchSyncTableBody">
-                    <!-- Populated by app.js -->
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            </section>
           </div>
         </div>
 
@@ -1161,7 +919,7 @@
     <div class="modal-backdrop" id="hotkeyModal">
       <div class="modal-dialog">
         <div class="modal-header">
-          <h3 class="erp-card-title">⌨️ BẢNG PHÍM TẮT TOÀN CỤC (F1–F12) &amp; THAO TÁC CHUỘT / CẢM ỨNG</h3>
+          <h3 class="erp-card-title">⌨️ Phím tắt bán hàng</h3>
           <button type="button" class="util-btn" onclick="window.closeModal && window.closeModal('hotkeyModal')">✕ Đóng (Esc)</button>
         </div>
         <div class="modal-body">
@@ -1174,7 +932,7 @@
               <tr><td><span class="kbd-badge">F2</span></td><td>Tra cứu / Gắn số điện thoại Khách hàng thành viên (CRM Loyalty)</td></tr>
               <tr><td><span class="kbd-badge">F3</span></td><td>Chuyển đổi kênh bán: Tại quán (Dine-in) / Mang đi / GrabFood / ShopeeFood</td></tr>
               <tr><td><span class="kbd-badge">F4</span></td><td>Mở Sơ đồ bàn (Chọn bàn, Chuyển bàn, Gộp bàn)</td></tr>
-              <tr><td><span class="kbd-badge">F5</span></td><td>Đồng bộ dữ liệu tức thì (Menu, Giá thị trường nguyên liệu &amp; Tồn kho)</td></tr>
+              <tr><td><span class="kbd-badge">F5</span></td><td>Mở biểu mẫu nhập báo giá nguyên liệu</td></tr>
               <tr><td><span class="kbd-badge">F6</span></td><td>Áp dụng Mã giảm giá / Voucher khuyến mãi</td></tr>
               <tr><td><span class="kbd-badge">F7</span></td><td>Mở hộp thoại Tách Bill (Chia theo món hoặc chia đều theo người)</td></tr>
               <tr><td><span class="kbd-badge">F8</span></td><td>Lưu tạm đơn hàng hiện tại (Hold Order) hoặc gọi lại đơn lưu tạm</td></tr>
@@ -1252,25 +1010,25 @@
     <div class="modal-backdrop" id="vatInvoiceModal">
       <div class="modal-dialog" style="max-width:520px;">
         <div class="modal-header">
-          <h3 class="erp-card-title">🧾 YÊU CẦU XUẤT HÓA ĐƠN ĐIỆN TỬ GTGT (E-INVOICE VAT)</h3>
+          <h3 class="erp-card-title">Yêu cầu hóa đơn thử nghiệm</h3>
           <button type="button" class="util-btn" onclick="window.closeModal && window.closeModal('vatInvoiceModal')">✕ Đóng</button>
         </div>
         <div class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
           <div>
             <label style="font-size:12px; font-weight:700;">Mã Số Thuế Doanh Nghiệp:</label>
-            <input type="text" id="vatTaxCodeInput" class="search-input mono" style="padding:0 12px; margin-top:4px;" value="0312345678" />
+            <input type="text" id="vatTaxCodeInput" class="search-input mono" style="padding:0 12px; margin-top:4px;" placeholder="Mã số thuế" />
           </div>
           <div>
             <label style="font-size:12px; font-weight:700;">Tên Công Ty / Đơn Vị:</label>
-            <input type="text" id="vatCompanyNameInput" class="search-input" style="padding:0 12px; margin-top:4px;" value="CÔNG TY CỔ PHẦN CÔNG NGHỆ & ĐẦU TƯ ANTIGRAVITY VIỆT NAM" />
+            <input type="text" id="vatCompanyNameInput" class="search-input" style="padding:0 12px; margin-top:4px;" placeholder="Tên đơn vị" />
           </div>
           <div>
             <label style="font-size:12px; font-weight:700;">Email Nhận Hóa Đơn Điện Tử:</label>
-            <input type="email" id="vatEmailInput" class="search-input" style="padding:0 12px; margin-top:4px;" value="ketoan@antigravity.vn" />
+            <input type="email" id="vatEmailInput" class="search-input" style="padding:0 12px; margin-top:4px;" placeholder="email@congty.vn" />
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn-touch btn-primary" onclick="window.submitVatInvoiceRequest && window.submitVatInvoiceRequest()">🚀 Phát Hành Hóa Đơn Điện Tử Khởi Tạo Từ Máy Tính Tiền</button>
+          <button type="button" class="btn-touch btn-primary" onclick="window.submitVatInvoiceRequest && window.submitVatInvoiceRequest()">Lưu yêu cầu thử nghiệm</button>
         </div>
       </div>
     </div>
@@ -1304,12 +1062,29 @@
       </div>
     </div>
 
+    <dialog id="itemEditor" class="item-editor" aria-labelledby="itemEditorTitle">
+      <form id="itemEditorForm">
+        <header>
+          <div><p class="editor-kicker" id="itemEditorMode"></p><h2 id="itemEditorTitle"></h2></div>
+          <button type="button" class="editor-close" id="itemEditorClose" aria-label="Đóng">×</button>
+        </header>
+        <div id="itemEditorOptions" class="editor-options"></div>
+        <footer>
+          <button type="button" class="btn-touch btn-outline" id="itemEditorCancel">Hủy</button>
+          <button type="submit" class="btn-touch btn-primary" id="itemEditorSubmit"></button>
+        </footer>
+      </form>
+    </dialog>
+    <div id="startupStatus" class="startup-status" role="status">Đang mở cơ sở dữ liệu…</div>
+
     <!-- Toast Notifications Stack -->
     <div class="toast-container" id="toastContainer"></div>
 
   </div>
 
   <!-- Scripts: Database Seed & Core Calculation Engine + Full Interactive App -->
+  <script src="vendor/sql-wasm.js"></script>
+  <script src="sql-engine.js"></script>
   <script src="db-seed.js"></script>
   <script src="app.js"></script>
 </body>

@@ -20,7 +20,6 @@
 
   const STORAGE_KEY = 'FNB_ENTERPRISE_PROTOTYPE_DB_V3_FIXED';
   const SCHEMA_VERSION = 'fnb_pro_max_v3_fixed';
-  const CHANNEL_NAME = 'fnb_realtime_bus';
 
   // ============================================================================
   // 1. INITIAL SEED DATA GENERATOR
@@ -59,7 +58,7 @@
       ],
       channels: [
         { code: 'DINE_IN', label: 'Tại quán (Dine-in)', commissionPct: 0, useTakeawayPackaging: false, badgeColor: '#10B981' },
-        { code: 'TAKEAWAY', label: 'Mang về (Takeaway)', commissionPct: 0, useTakeawayPackaging: true, badgeColor: '#3B82F6' },
+        { code: 'TAKEAWAY', label: 'Mang đi (Takeaway)', commissionPct: 0, useTakeawayPackaging: true, badgeColor: '#3B82F6' },
         { code: 'GRABFOOD', label: 'GrabFood (App 22%)', commissionPct: 22, useTakeawayPackaging: true, badgeColor: '#00B14F' },
         { code: 'SHOPEEFOOD', label: 'ShopeeFood (App 20%)', commissionPct: 20, useTakeawayPackaging: true, badgeColor: '#EE4D2D' }
       ],
@@ -1794,70 +1793,55 @@
   // 2. CORE ENGINE & REACTIVE STORE (window.FnBDB)
   // ============================================================================
   let state = null;
-  let bcChannel = null;
   const subscribers = new Set();
+  let lastOrderError = '';
 
-  function initBroadcastChannel() {
-    if (typeof BroadcastChannel !== 'undefined' && !bcChannel) {
-      try {
-        bcChannel = new BroadcastChannel(CHANNEL_NAME);
-        bcChannel.onmessage = function (ev) {
-          if (ev.data && ev.data.type === 'STATE_UPDATED') {
-            loadFromStorage(false);
-            notifySubscribers(ev.data.eventTag || 'REMOTE_SYNC', ev.data.payload);
-          }
-        };
-      } catch (e) {
-        console.warn('BroadcastChannel not available:', e);
-      }
+  function loadLegacyState() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if (saved?.schemaVersion === SCHEMA_VERSION) return saved;
+    } catch (error) {
+      console.warn('Không đọc được dữ liệu phiên bản trước.', error);
     }
-    if (typeof window !== 'undefined') {
-      window.addEventListener('storage', function (ev) {
-        if (ev.key === STORAGE_KEY && ev.newValue) {
-          loadFromStorage(false);
-          notifySubscribers('STORAGE_SYNC', {});
-        }
-      });
-    }
+    return createFreshState();
   }
 
-  function loadFromStorage(emitIfCreated) {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.schemaVersion === SCHEMA_VERSION) {
-          state = parsed;
-          return state;
-        }
-      }
-    } catch (e) {
-      console.warn('Failed reading localStorage, resetting seed:', e);
-    }
-    state = createInitialSeed();
-    saveToStorage('INITIAL_SEED', {}, emitIfCreated !== false);
+  function createFreshState() {
+    const seed = createInitialSeed();
+    Object.assign(seed.activeCart, {
+      items: [], customerId: null, customerName: 'Khách lẻ', customerPhone: '',
+      customerTier: '', tableId: null, tableName: 'Tại quầy'
+    });
+    return seed;
+  }
+
+  async function initialize(onError) {
+    state = await global.FnBSQL.init(loadLegacyState, function (updatedState) {
+      state = updatedState;
+      notifySubscribers('SQL_SYNC', {});
+    }, onError);
     return state;
   }
 
-  function saveToStorage(eventTag, payload, broadcast) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      console.warn('Failed saving to localStorage:', e);
-    }
-    if (broadcast !== false && bcChannel) {
-      try {
-        bcChannel.postMessage({
-          type: 'STATE_UPDATED',
-          eventTag: eventTag || 'MUTATION',
-          payload: payload || {},
-          timestamp: Date.now()
-        });
-      } catch (e) {
-        // ignore
-      }
-    }
+  function saveToStorage(eventTag, payload) {
+    global.FnBSQL.save(state, eventTag === 'DEMO_DATA_RESET');
     notifySubscribers(eventTag || 'MUTATION', payload || {});
+  }
+
+  function localDateTime(now = new Date()) {
+    return now.toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+  }
+
+  function stockMicros(value) {
+    return Math.round(value * 1000000);
+  }
+
+  function addStockMovement(raw, kind, quantityMicros, unitCost, referenceId, note) {
+    state.inventoryMovements ||= [];
+    state.inventoryMovements.push({
+      id: global.crypto.randomUUID(), rawId: raw.id, kind, quantityMicros, unitCost,
+      referenceId, note, createdAt: localDateTime()
+    });
   }
 
   function notifySubscribers(eventTag, payload) {
@@ -2082,8 +2066,8 @@
     let lowStockCount = 0;
 
     const items = state.rawMaterials.map(function (r) {
-      const theoreticalEnding = Number((r.openingStock + r.purchasedStock - r.theoreticalUsed - r.recordedWaste).toFixed(4));
-      const unexplainedVarianceQty = Number((r.actualPhysicalCount - theoreticalEnding).toFixed(4)); // Negative means shrinkage/loss
+      const theoreticalEnding = Number((r.openingStock + r.purchasedStock - r.theoreticalUsed - r.recordedWaste).toFixed(6));
+      const unexplainedVarianceQty = Number((r.actualPhysicalCount - theoreticalEnding).toFixed(6)); // Negative means shrinkage/loss
       const shrinkageQty = unexplainedVarianceQty < 0 ? Math.abs(unexplainedVarianceQty) : 0;
       const variancePct = r.theoreticalUsed > 0 ? Number(((shrinkageQty / r.theoreticalUsed) * 100).toFixed(2)) : 0;
 
@@ -2246,22 +2230,25 @@
     let sessionDiscount = 0;
     let sessionAccCogs = 0;
     let sessionMktCogs = 0;
-    let sessionGrabBillings = 0;
-    let sessionShopeeBillings = 0;
-    let sessionCashlessBillings = 0;
+    let sessionNetRevenue = 0;
+    let sessionVat = 0;
+    let sessionGrabFee = 0;
+    let sessionShopeeFee = 0;
+    let sessionPaymentFee = 0;
 
     sessionOrders.forEach(function (o) {
       const oSubtotal = Number(o.subtotal || 0);
       const oDiscount = Number(o.discount || 0);
-      const oNetBilling = Math.max(0, oSubtotal - oDiscount);
       sessionGrossBillings += oSubtotal;
       sessionDiscount += oDiscount;
       sessionAccCogs += Number(o.accountingCogs || 0);
       sessionMktCogs += Number(o.marketCogs || 0);
 
-      if (o.channel === 'GRABFOOD') sessionGrabBillings += oNetBilling;
-      if (o.channel === 'SHOPEEFOOD') sessionShopeeBillings += oNetBilling;
-      if (o.paymentMethod && o.paymentMethod !== 'CASH') sessionCashlessBillings += oNetBilling;
+      sessionNetRevenue += o.netBeforeTax;
+      sessionVat += o.vatOutput ?? o.taxAmount ?? 0;
+      if (o.channel === 'GRABFOOD') sessionGrabFee += o.channelCommission || 0;
+      if (o.channel === 'SHOPEEFOOD') sessionShopeeFee += o.channelCommission || 0;
+      sessionPaymentFee += o.paymentMdrFee || 0;
     });
 
     const totalTheoreticalAccCogs = baselineTheoreticalAccCogs + sessionAccCogs;
@@ -2273,21 +2260,20 @@
     const grossBillingsAfterDiscount = Math.max(0, grossRevenue - discountsAndVouchers);
 
     // Line 3: VAT Output & Accounting Net Revenue (VAS 14 compliant)
-    const vatRate = (taxCfg.defaultBeverageVatPct || 8) / 100;
-    let vatOutput = 0;
-    let netRevenue = grossBillingsAfterDiscount;
-
+    const vatRate = (taxCfg.defaultBeverageVatPct ?? 8) / 100;
+    const baselineAfterDiscount = Math.max(0, fb.historicalGrossRevenue - fb.historicalDiscountVoucher);
+    let baselineNet = baselineAfterDiscount;
+    let baselineVat;
     if (taxCfg.taxMethod === 'DIRECT_HKD') {
-      // Hộ kinh doanh nộp thuế khoán trực tiếp trên tổng doanh thu
-      netRevenue = grossBillingsAfterDiscount;
-      vatOutput = Math.round(grossBillingsAfterDiscount * 0.03);
+      baselineVat = Math.round(baselineAfterDiscount * 0.03);
     } else if (taxCfg.vatPriceMode === 'INCLUSIVE') {
-      vatOutput = Math.round(grossBillingsAfterDiscount * (vatRate / (1 + vatRate)));
-      netRevenue = grossBillingsAfterDiscount - vatOutput;
+      baselineVat = Math.round(baselineAfterDiscount * vatRate / (1 + vatRate));
+      baselineNet -= baselineVat;
     } else {
-      netRevenue = grossBillingsAfterDiscount;
-      vatOutput = Math.round(netRevenue * vatRate);
+      baselineVat = Math.round(baselineAfterDiscount * vatRate);
     }
+    const netRevenue = baselineNet + sessionNetRevenue;
+    const vatOutput = baselineVat + sessionVat;
 
     // Line 4: Theoretical BOM COGS
     const theoreticalBomCogs = costMode === 'MARKET' ? totalTheoreticalMktCogs : totalTheoreticalAccCogs;
@@ -2310,25 +2296,9 @@
     const primeCost = totalCogs + laborCost;
 
     // Line 9: Selling & Delivery Channel Expenses
-    // Baseline monthly channels use historical net-after-discount base; new session orders use their EXACT channel & payment method!
-    const baselineAfterDiscount = Math.max(0, fb.historicalGrossRevenue - fb.historicalDiscountVoucher);
-    const baselineNetForSelling = (taxCfg.vatPriceMode === 'INCLUSIVE' && taxCfg.taxMethod !== 'DIRECT_HKD')
-      ? (baselineAfterDiscount - Math.round(baselineAfterDiscount * (vatRate / (1 + vatRate))))
-      : baselineAfterDiscount;
-
-    const sessionGrabNet = (taxCfg.vatPriceMode === 'INCLUSIVE' && taxCfg.taxMethod !== 'DIRECT_HKD')
-      ? Math.round(sessionGrabBillings / (1 + vatRate))
-      : sessionGrabBillings;
-    const sessionShopeeNet = (taxCfg.vatPriceMode === 'INCLUSIVE' && taxCfg.taxMethod !== 'DIRECT_HKD')
-      ? Math.round(sessionShopeeBillings / (1 + vatRate))
-      : sessionShopeeBillings;
-    const sessionCashlessNet = (taxCfg.vatPriceMode === 'INCLUSIVE' && taxCfg.taxMethod !== 'DIRECT_HKD')
-      ? Math.round(sessionCashlessBillings / (1 + vatRate))
-      : sessionCashlessBillings;
-
-    const grabCommission = Math.round((baselineNetForSelling * fb.historicalGrabFoodShare + sessionGrabNet) * 0.22);
-    const shopeeCommission = Math.round((baselineNetForSelling * fb.historicalShopeeFoodShare + sessionShopeeNet) * 0.20);
-    const paymentMdrFee = Math.round((baselineNetForSelling * fb.historicalCardQrMdrShare + sessionCashlessNet) * (fb.averageMdrRatePct / 100));
+    const grabCommission = Math.round(baselineNet * fb.historicalGrabFoodShare * 0.22) + sessionGrabFee;
+    const shopeeCommission = Math.round(baselineNet * fb.historicalShopeeFoodShare * 0.20) + sessionShopeeFee;
+    const paymentMdrFee = Math.round(baselineNet * fb.historicalCardQrMdrShare * fb.averageMdrRatePct / 100) + sessionPaymentFee;
     const localMarketing = fb.localMarketingExpense;
     const totalSellingExpenses = grabCommission + shopeeCommission + paymentMdrFee + localMarketing;
 
@@ -2543,9 +2513,9 @@
       }
     }
 
-    const totalDiscount = Math.min(subtotal, memberDiscount + voucherDiscount + (cart.manualDiscount || 0));
+    const totalDiscount = Math.min(subtotal, Math.max(0, memberDiscount + voucherDiscount + (Number(cart.manualDiscount) || 0)));
     const finalTotal = Math.max(0, subtotal - totalDiscount);
-    const vatRate = (state.taxConfig.defaultBeverageVatPct || 8) / 100;
+    const vatRate = (state.taxConfig.defaultBeverageVatPct ?? 8) / 100;
     const isHkd = state.taxConfig.taxMethod === 'DIRECT_HKD';
     const vatAmount = isHkd
       ? Math.round(finalTotal * 0.03)
@@ -2564,7 +2534,7 @@
       memberDiscount: memberDiscount,
       voucherDiscount: voucherDiscount,
       totalDiscount: totalDiscount,
-      vatRatePct: isHkd ? 3 : (state.taxConfig.defaultBeverageVatPct || 8),
+      vatRatePct: isHkd ? 3 : (state.taxConfig.defaultBeverageVatPct ?? 8),
       vatAmount: vatAmount,
       netBeforeTax: netBeforeTax,
       grandTotalPayable: grandTotalPayable,
@@ -2583,7 +2553,7 @@
   /**
    * Mutate Active Cart (Add item, change size/modifiers, update qty, remove item)
    */
-  function addToCart(itemId, options) {
+  function addToCart(itemId, options, channel) {
     const item = state.menuItems.find(function (m) { return m.id === itemId; });
     if (!item || item.isOutOfStock) return null;
 
@@ -2608,6 +2578,7 @@
       return ciSig === sig && !ci.isComplimentary;
     });
 
+    if (channel) state.activeCart.channel = channel;
     if (existing) {
       existing.qty += qty;
     } else {
@@ -2631,7 +2602,7 @@
     return getActiveCartSummary();
   }
 
-  function updateCartItem(uid, patch) {
+  function updateCartItem(uid, patch, channel) {
     const idx = state.activeCart.items.findIndex(function (ci) { return ci.uid === uid; });
     if (idx === -1) return getActiveCartSummary();
 
@@ -2655,6 +2626,7 @@
     if (patch.ice !== undefined) target.ice = patch.ice;
     if (patch.toppings !== undefined) target.toppings = patch.toppings;
     if (patch.note !== undefined) target.note = patch.note;
+    if (channel) state.activeCart.channel = channel;
     if (patch.isComplimentary !== undefined) target.isComplimentary = Boolean(patch.isComplimentary);
 
     saveToStorage('CART_UPDATED', { action: 'UPDATE_ITEM', uid: uid });
@@ -2686,14 +2658,14 @@
     return getActiveCartSummary();
   }
 
-  function clearCart() {
+  function clearCart(persist = true) {
     const nextNum = 93 + state.completedOrders.length;
     state.activeCart = {
-      orderId: 'ORD-2411-0' + nextNum,
-      orderNumber: '#0' + nextNum,
+      orderId: 'DRAFT-' + global.crypto.randomUUID(),
+      orderNumber: '#' + String(nextNum).padStart(3, '0'),
       channel: state.activeCart.channel || 'DINE_IN',
-      tableId: state.activeCart.tableId || 'TB-02',
-      tableName: state.activeCart.tableName || 'Bàn 02',
+      tableId: null,
+      tableName: 'Tại quầy',
       customerId: null,
       customerName: 'Khách lẻ',
       customerPhone: '',
@@ -2703,7 +2675,7 @@
       paymentMethod: 'CASH',
       items: []
     };
-    saveToStorage('CART_CLEARED', {});
+    if (persist) saveToStorage('CART_CLEARED', {});
     return getActiveCartSummary();
   }
 
@@ -2743,46 +2715,63 @@
    * Loyalty points, and Audit Logging without ever touching state.activeCart unless requested.
    */
   function executeCheckoutForSummary(summary, paymentOptions) {
-    if (!summary || !summary.cart || !summary.cart.items || !summary.cart.items.length) return null;
-
+    lastOrderError = '';
+    if (!summary?.cart?.items?.length) return null;
     const opts = paymentOptions || {};
     const payMethod = opts.paymentMethod || summary.cart.paymentMethod || 'CASH';
-    const sourceLabel = opts.source || 'POS Thu Ngân';
-    const orderNum = summary.cart.orderNumber || ('#' + String(93 + state.completedOrders.length).padStart(3, '0'));
-    const orderId = summary.cart.orderId || ('ORD-2411-' + String(93 + state.completedOrders.length).padStart(3, '0'));
+    const sourceLabel = opts.source || 'POS Thu ngân';
+    const orderNum = '#' + String(93 + state.completedOrders.length).padStart(3, '0');
+    const orderId = 'ORD-' + global.crypto.randomUUID();
+    const channel = state.modifiers.channels.find(entry => entry.code === summary.cart.channel);
+    const payment = state.modifiers.paymentMethods.find(entry => entry.code === payMethod);
+    if (!channel || !payment) {
+      lastOrderError = 'Kênh bán hoặc phương thức thanh toán không hợp lệ.';
+      return null;
+    }
 
-    // 1. Deplete Theoretical Inventory (6 decimal precision) & increment soldCountToday
-    summary.cart.items.forEach(function (ci) {
-      const menuItem = state.menuItems.find(function (m) { return m.id === ci.itemId; });
-      if (menuItem) {
-        menuItem.soldCountToday = (menuItem.soldCountToday || 0) + ci.qty;
+    const consumption = new Map();
+    for (const item of summary.cart.items) {
+      const product = state.menuItems.find(entry => entry.id === item.itemId);
+      if (!product || product.isOutOfStock || !Number.isInteger(item.qty) || item.qty <= 0) {
+        lastOrderError = 'Kiểm tra lại số lượng và tình trạng bán của ' + item.name + '.';
+        return null;
       }
-      const recipe = calculateItemRecipeCost(menuItem || ci.itemId, {
-        size: ci.size,
-        sugar: ci.sugar,
-        channel: summary.cart.channel || 'DINE_IN',
-        toppings: ci.toppings || []
+      const recipe = calculateItemRecipeCost(product, {
+        size: item.size, sugar: item.sugar, channel: channel.code, toppings: item.toppings || []
       });
-      recipe.lines.forEach(function (line) {
+      for (const line of recipe.lines) {
         const raw = getRawMaterialById(line.rawId);
-        if (raw) {
-          const conv = raw.conversionToRecipe || 1;
-          const yieldFactor = (raw.yieldPct || 100) / 100;
-          const stockDepleted = (line.qty * ci.qty) / (conv * yieldFactor);
-          raw.theoreticalUsed = Number((raw.theoreticalUsed + stockDepleted).toFixed(6));
-          raw.actualPhysicalCount = Number(Math.max(0, raw.actualPhysicalCount - stockDepleted).toFixed(6));
-        }
-      });
+        if (!raw) continue;
+        const micros = stockMicros(line.qty * item.qty / (raw.conversionToRecipe * raw.yieldPct / 100));
+        consumption.set(raw, (consumption.get(raw) || 0) + micros);
+      }
+    }
+    for (const [raw, micros] of consumption) {
+      const bookStock = stockMicros(raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste);
+      if (micros > Math.min(bookStock, stockMicros(raw.actualPhysicalCount))) {
+        lastOrderError = 'Không đủ tồn kho cho ' + raw.name + '. Kiểm tra lại số lượng hoặc phiếu nhập kho.';
+        return null;
+      }
+    }
+    for (const [raw, micros] of consumption) {
+      raw.theoreticalUsed = (stockMicros(raw.theoreticalUsed) + micros) / 1000000;
+      raw.actualPhysicalCount = (stockMicros(raw.actualPhysicalCount) - micros) / 1000000;
+      if (micros) addStockMovement(raw, 'SALE', -micros, raw.movingWeightedAvgCost, orderId);
+    }
+    summary.cart.items.forEach(function (item) {
+      const product = state.menuItems.find(entry => entry.id === item.itemId);
+      product.soldCountToday = (product.soldCountToday || 0) + item.qty;
     });
+    const serviceLocation = channel.code === 'DINE_IN'
+      ? summary.cart.tableName || 'Tại quầy'
+      : channel.code === 'TAKEAWAY' ? 'Mang đi' : channel.label.split(' (')[0];
 
     // 2. Push new ticket to KDS
     const newKds = {
-      id: 'KDS-' + (105 + state.kdsTickets.length),
+      id: 'KDS-' + orderId,
       orderId: orderId,
       orderNumber: orderNum,
-      tableName: (summary.cart.channel === 'DINE_IN' || !summary.cart.channel)
-        ? (summary.cart.tableName || 'Tại quầy')
-        : (summary.cart.channel + ' ' + orderNum),
+      tableName: serviceLocation,
       channel: summary.cart.channel || 'DINE_IN',
       createdAt: Date.now(),
       status: 'NEW',
@@ -2806,14 +2795,14 @@
     // 3. Record Completed Order (tagged isSessionOrder: true for exact P&L integration)
     const now = new Date();
     const pad = function (v) { return String(v).padStart(2, '0'); };
-    const timeStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+    const timeStr = localDateTime(now);
 
     const completedOrder = {
       id: orderId,
       orderNumber: orderNum,
       timestamp: timeStr,
       channel: summary.cart.channel || 'DINE_IN',
-      tableName: summary.cart.tableName || 'Tại quầy',
+      tableName: serviceLocation,
       customerName: summary.cart.customerName || 'Khách lẻ',
       customerPhone: summary.cart.customerPhone || '',
       paymentMethod: payMethod,
@@ -2825,11 +2814,13 @@
       total: summary.grandTotalPayable,
       accountingCogs: summary.totalAccountingCogs,
       marketCogs: summary.totalMarketCogs,
+      channelCommission: Math.round(summary.netBeforeTax * channel.commissionPct / 100),
+      paymentMdrFee: Math.round(summary.netBeforeTax * payment.mdrPct / 100),
       vatOutput: summary.vatAmount,
       itemsCount: summary.totalQty,
       items: summary.cart.items,
       isHistoricalSeed: false,
-      isSessionOrder: true
+      isSessionOrder: !opts.sample
     };
     completedOrder.cupStickers = buildCupStickersForOrder(completedOrder);
     state.completedOrders.unshift(completedOrder);
@@ -2843,7 +2834,7 @@
     } else if (payMethod === 'CARD') {
       state.shiftInfo.cardSalesToday += summary.grandTotalPayable;
     } else {
-      state.shiftInfo.eWalletSalesToday += summary.grandTotalPayable;
+      state.shiftInfo.eWalletSalesToday = (state.shiftInfo.eWalletSalesToday || 0) + summary.grandTotalPayable;
     }
 
     if (summary.cart.customerId) {
@@ -2889,7 +2880,7 @@
     const summary = getActiveCartSummary();
     const res = executeCheckoutForSummary(summary, paymentOptions);
     if (!res) return null;
-    clearCart();
+    clearCart(false);
     saveToStorage('ORDER_COMPLETED', { order: res.completedOrder, kdsTicket: res.newKds });
     return res.completedOrder;
   }
@@ -2923,93 +2914,28 @@
   /**
    * Updates Market Price of a single raw material or triggers Live Commodity Feed Sync
    */
-  function updateRawMaterialMarketPrice(rawId, newMarketPrice, newAccountingCost, sourceNote) {
+  function updateRawMaterialMarketPrice(rawId, price, source, quotedOn) {
     const raw = getRawMaterialById(rawId);
-    if (!raw) return null;
+    if (!raw || !Number.isSafeInteger(price) || price <= 0 || !source?.trim()) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(quotedOn) || quotedOn > localDateTime().slice(0, 10)) return null;
+    const date = new Date(quotedOn);
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== quotedOn) return null;
 
-    const beforeSnap = {
-      id: raw.id,
-      name: raw.name,
-      movingWeightedAvgCost: raw.movingWeightedAvgCost,
-      currentMarketPrice: raw.currentMarketPrice
-    };
-
-    raw.previousMarketPrice = raw.currentMarketPrice;
-    if (newMarketPrice !== undefined && newMarketPrice !== null && !isNaN(Number(newMarketPrice))) {
-      raw.currentMarketPrice = Math.max(0, Math.round(Number(newMarketPrice)));
+    const before = { price: raw.currentMarketPrice, quotedOn: raw.quoteDate, source: raw.marketSource };
+    raw.priceHistory ||= [];
+    raw.priceHistory.push({ date: quotedOn, marketPrice: price, source: source.trim(), userEntered: true });
+    if (!raw.quoteDate || quotedOn >= raw.quoteDate) {
+      raw.previousMarketPrice = raw.currentMarketPrice;
+      raw.currentMarketPrice = price;
+      raw.marketSource = source.trim();
+      raw.quoteDate = quotedOn;
+      raw.lastUpdated = localDateTime();
     }
-    if (newAccountingCost !== undefined && newAccountingCost !== null && !isNaN(Number(newAccountingCost))) {
-      raw.movingWeightedAvgCost = Math.max(0, Math.round(Number(newAccountingCost)));
-    }
-
-    const now = new Date();
-    const pad = function (v) { return String(v).padStart(2, '0'); };
-    const dateStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
-    raw.lastUpdated = dateStr + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
-
-    raw.priceHistory.push({
-      date: dateStr,
-      marketPrice: raw.currentMarketPrice,
-      poPrice: raw.movingWeightedAvgCost,
-      source: sourceNote || 'Quản lý cập nhật trực tiếp'
-    });
-
-    const afterSnap = {
-      id: raw.id,
-      name: raw.name,
-      movingWeightedAvgCost: raw.movingWeightedAvgCost,
-      currentMarketPrice: raw.currentMarketPrice
-    };
-
-    addAuditLog(
-      'Trần Quốc Bảo (Store Manager)',
-      'MANAGER',
-      'UPDATE_MARKET_PRICE',
-      raw.id + ' (' + raw.name + ')',
-      'Cập nhật giá thị trường ' + raw.name + ': ' + formatVND(beforeSnap.currentMarketPrice) + ' -> ' + formatVND(afterSnap.currentMarketPrice),
-      beforeSnap,
-      afterSnap
-    );
-
-    saveToStorage('MARKET_PRICE_UPDATED', { rawId: rawId });
+    addAuditLog('Quản lý cửa hàng', 'MANAGER', 'UPDATE_MARKET_PRICE', raw.id,
+      'Ghi báo giá ' + raw.name + ' ' + formatVND(price) + '/' + raw.stockUnit,
+      before, { price, quotedOn, source });
+    saveToStorage('MARKET_PRICE_UPDATED', { rawId });
     return raw;
-  }
-
-  /**
-   * Simulates "Đồng bộ Giá Thị Trường Mới Nhất Hôm Nay (Live Commodity & B2B Price Feed)"
-   */
-  function syncLiveCommodityMarketPrices() {
-    const changed = [];
-    state.rawMaterials.forEach(function (raw) {
-      const oldPrice = raw.currentMarketPrice;
-      // Apply liveFeedTargetPrice or a realistic market fluctuation (+2% to +6%)
-      const target = raw.liveFeedTargetPrice && raw.liveFeedTargetPrice !== raw.currentMarketPrice
-        ? raw.liveFeedTargetPrice
-        : Math.round(raw.currentMarketPrice * 1.035);
-      raw.previousMarketPrice = oldPrice;
-      raw.currentMarketPrice = target;
-      raw.lastUpdated = '2026-11-24 (Live API Feed)';
-      raw.priceHistory.push({
-        date: '2026-11-24 Live',
-        marketPrice: target,
-        poPrice: raw.movingWeightedAvgCost,
-        source: 'Live Commodity & Kamereo B2B API'
-      });
-      changed.push({ id: raw.id, name: raw.name, from: oldPrice, to: target });
-    });
-
-    addAuditLog(
-      'Market Price Intelligence Worker (.NET BackgroundService)',
-      'MANAGER',
-      'LIVE_COMMODITY_FEED_SYNC',
-      'ALL_RAW_MATERIALS (21 NVL)',
-      'Đồng bộ tự động Giá thị trường Nông sản Tây Nguyên & B2B Kamereo cho 21 nguyên vật liệu -> Tính lại Dynamic COGS & P&L',
-      { sampleCount: changed.length, mode: 'CACHED' },
-      { updatedCount: changed.length, sample: changed.slice(0, 3) }
-    );
-
-    saveToStorage('LIVE_MARKET_FEED_SYNCED', { changedCount: changed.length });
-    return changed;
   }
 
   /**
@@ -3021,30 +2947,30 @@
     const raw = getRawMaterialById(poData.rawId);
     if (!raw) return null;
 
-    const addQty = Math.max(0.1, Number(poData.qty) || 10);
-    const poUnitPrice = Math.max(0, Number(poData.unitPrice) || raw.currentMarketPrice);
-    const bookStock = Math.max(0, Number((raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste).toFixed(6)));
+    const quantityMicros = stockMicros(Number(poData.qty));
+    const poUnitPrice = Number(poData.unitPrice);
+    if (!Number.isSafeInteger(quantityMicros) || quantityMicros <= 0 ||
+        !Number.isSafeInteger(poUnitPrice) || poUnitPrice <= 0) return null;
+    const addQty = quantityMicros / 1000000;
+    const bookMicros = Math.max(0, stockMicros(raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste));
+    const bookStock = bookMicros / 1000000;
     const oldAvgCost = raw.movingWeightedAvgCost;
-
-    // Moving Weighted Average Formula with Negative/Zero Stock Guard:
-    const newAvgCost = bookStock <= 0
-      ? Math.round(poUnitPrice)
-      : Math.round(((bookStock * oldAvgCost) + (addQty * poUnitPrice)) / (bookStock + addQty));
-
+    const weighted = BigInt(bookMicros) * BigInt(oldAvgCost) + BigInt(quantityMicros) * BigInt(poUnitPrice);
+    const totalMicros = BigInt(bookMicros) + BigInt(quantityMicros);
+    const newAvgCost = Number((weighted + totalMicros / 2n) / totalMicros);
     const beforeSnap = {
       rawId: raw.id,
-      bookStock: bookStock,
+      bookStock,
       purchasedStock: raw.purchasedStock,
       actualPhysicalCount: raw.actualPhysicalCount,
-      movingWeightedAvgCost: raw.movingWeightedAvgCost
+      movingWeightedAvgCost: oldAvgCost
     };
 
-    raw.purchasedStock = Number((raw.purchasedStock + addQty).toFixed(4));
-    raw.actualPhysicalCount = Number((raw.actualPhysicalCount + addQty).toFixed(4));
+    raw.purchasedStock = (stockMicros(raw.purchasedStock) + quantityMicros) / 1000000;
+    raw.actualPhysicalCount = (stockMicros(raw.actualPhysicalCount) + quantityMicros) / 1000000;
+    raw.actualPurchasePrice = poUnitPrice;
     raw.movingWeightedAvgCost = newAvgCost;
-    if (poData.updateMarketBenchmark) {
-      raw.currentMarketPrice = poUnitPrice;
-    }
+    addStockMovement(raw, 'RECEIPT', quantityMicros, poUnitPrice, poData.reference);
 
     const afterSnap = {
       rawId: raw.id,
@@ -3081,17 +3007,24 @@
       actualPhysicalCount: raw.actualPhysicalCount
     };
 
-    if (payload.wasteQty !== undefined && Number(payload.wasteQty) > 0) {
-      const w = Number(payload.wasteQty);
-      raw.recordedWaste = Number((raw.recordedWaste + w).toFixed(4));
-      raw.actualPhysicalCount = Number(Math.max(0, raw.actualPhysicalCount - w).toFixed(4));
-    }
-    if (payload.actualPhysicalCount !== undefined && !isNaN(Number(payload.actualPhysicalCount))) {
-      raw.actualPhysicalCount = Number(Math.max(0, Number(payload.actualPhysicalCount)).toFixed(4));
+    if (payload.wasteQty !== undefined) {
+      const wasted = stockMicros(Number(payload.wasteQty));
+      const counted = stockMicros(raw.actualPhysicalCount);
+      const bookStock = stockMicros(raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste);
+      if (!Number.isSafeInteger(wasted) || wasted <= 0 || wasted > Math.min(counted, bookStock)) return null;
+      raw.recordedWaste = (stockMicros(raw.recordedWaste) + wasted) / 1000000;
+      raw.actualPhysicalCount = (counted - wasted) / 1000000;
+      addStockMovement(raw, 'WASTE', -wasted, raw.movingWeightedAvgCost, '', payload.reason);
+    } else if (payload.actualPhysicalCount !== undefined) {
+      const counted = stockMicros(Number(payload.actualPhysicalCount));
+      if (!Number.isSafeInteger(counted) || counted < 0) return null;
+      const difference = counted - stockMicros(raw.actualPhysicalCount);
+      raw.actualPhysicalCount = counted / 1000000;
+      addStockMovement(raw, 'STOCKTAKE', difference, raw.movingWeightedAvgCost, '', payload.reason);
     }
 
-    const theoEnd = Number((raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste).toFixed(4));
-    raw.unexplainedShrinkageQty = Number(Math.max(0, theoEnd - raw.actualPhysicalCount).toFixed(4));
+    const theoretical = stockMicros(raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste);
+    raw.unexplainedShrinkageQty = Math.max(0, theoretical - stockMicros(raw.actualPhysicalCount)) / 1000000;
 
     const afterSnap = {
       rawId: raw.id,
@@ -3302,76 +3235,35 @@
   /**
    * Triggers Cloud-Edge Multi-Branch Sync (Flushes Offline Outbox for Thảo Điền branch)
    */
-  function syncAllBranchesCloudEdge() {
-    state.branches.forEach(function (b) {
-      b.status = 'ONLINE';
-      b.pendingOutbox = 0;
-      b.latencyMs = Math.floor(12 + Math.random() * 18);
-      b.lastSync = 'Đồng bộ thành công vừa xong (SignalR)';
-    });
-    addAuditLog(
-      'System Admin',
-      'ADMIN',
-      'FORCE_CLOUD_EDGE_SYNC',
-      'ALL_4_BRANCHES',
-      'Đồng bộ cưỡng bức Outbox SQLite WAL từ 4 chi nhánh lên Cloud SQL Server thành công (0 gói tin tồn đọng)',
-      { offlineBranches: 1, pendingOutbox: 7 },
-      { offlineBranches: 0, pendingOutbox: 0 }
-    );
-    saveToStorage('BRANCHES_SYNCED', {});
-    return state.branches;
-  }
-
-  /**
-   * Issues an Electronic VAT Invoice (Hóa đơn điện tử khởi tạo từ máy tính tiền)
-   */
-  function issueVatInvoice(invoicePayload) {
-    const invNo = '1C26TAA-000' + (1843 + state.vatInvoicesIssued.length);
-    const latestOrder = (state.completedOrders && state.completedOrders[0]) ? state.completedOrders[0] : null;
-    const amount = Number(invoicePayload.totalPayment) || (latestOrder ? latestOrder.total : 143100);
-    const vatRate = state.taxConfig.defaultBeverageVatPct || 8;
-    const vatAmt = state.taxConfig.vatPriceMode === 'EXCLUSIVE'
-      ? Math.round(amount * (vatRate / (100 + vatRate))) // totalPayment includes VAT if customer paid grandTotal
-      : Math.round(amount * (vatRate / (100 + vatRate)));
+  function requestVatInvoice(payload) {
+    const order = state.completedOrders.find(entry => entry.id === payload.orderId && entry.isSessionOrder);
+    if (!order) return null;
+    const existing = state.vatInvoicesIssued.find(entry => entry.orderId === order.id && entry.status === 'DEMO_REQUEST');
+    if (existing) return existing;
     const record = {
-      invoiceNo: invNo,
-      orderId: invoicePayload.orderId || (latestOrder ? latestOrder.id : 'ORD-2411-089'),
-      issuedAt: new Date().toLocaleString('vi-VN'),
-      buyerCompany: invoicePayload.buyerCompany || 'Công Ty Khách Hàng Doanh Nghiệp',
-      taxCode: invoicePayload.taxCode || '0316889922',
-      amountBeforeVat: amount - vatAmt,
-      vatRate: vatRate,
-      vatAmount: vatAmt,
-      totalPayment: amount,
-      status: 'ĐÃ CẤP MÃ CQT'
+      requestId: 'REQ-' + global.crypto.randomUUID(), orderId: order.id, requestedAt: localDateTime(),
+      buyerCompany: payload.buyerCompany, taxCode: payload.taxCode, email: payload.email,
+      amountBeforeVat: order.netBeforeTax, vatAmount: order.vatOutput, totalPayment: order.total,
+      status: 'DEMO_REQUEST'
     };
     state.vatInvoicesIssued.unshift(record);
-    addAuditLog(
-      'Khách hàng / Thu ngân POS',
-      'CASHIER',
-      'ISSUE_E_INVOICE_VAT',
-      invNo + ' (MST: ' + record.taxCode + ')',
-      'Phát hành Hóa đơn điện tử GTGT ' + invNo + ' cho ' + record.buyerCompany + ' - Tổng: ' + formatVND(amount),
-      {},
-      record
-    );
-    saveToStorage('VAT_INVOICE_ISSUED', record);
+    addAuditLog('Khách tại bàn', 'CUSTOMER', 'REQUEST_INVOICE', order.id,
+      'Đã ghi yêu cầu hóa đơn thử nghiệm cho ' + order.orderNumber, {}, { requestId: record.requestId });
+    saveToStorage('VAT_INVOICE_REQUESTED', { requestId: record.requestId });
     return record;
   }
 
   function resetDemoData() {
-    state = createInitialSeed();
+    state = createFreshState();
     saveToStorage('DEMO_DATA_RESET', {}, true);
     return state;
   }
 
-  // Initialize immediately
-  loadFromStorage(false);
-  initBroadcastChannel();
-
   // Expose Public API on window.FnBDB
   global.FnBDB = {
+    initialize: initialize,
     getState: function () { return state; },
+    getLastOrderError: function () { return lastOrderError; },
     subscribe: function (callback) {
       if (typeof callback === 'function') {
         subscribers.add(callback);
@@ -3402,7 +3294,6 @@
     checkoutCustomOrder: checkoutCustomOrder,
     closeShiftZReport: closeShiftZReport,
     updateRawMaterialMarketPrice: updateRawMaterialMarketPrice,
-    syncLiveCommodityMarketPrices: syncLiveCommodityMarketPrices,
     createPurchaseOrderReceipt: createPurchaseOrderReceipt,
     recordInventoryWasteOrStocktake: recordInventoryWasteOrStocktake,
     bumpKdsTicket: bumpKdsTicket,
@@ -3411,8 +3302,7 @@
     checkPermission: checkPermission,
     updateTaxConfig: updateTaxConfig,
     updateStaffPayroll: updateStaffPayroll,
-    syncAllBranchesCloudEdge: syncAllBranchesCloudEdge,
-    issueVatInvoice: issueVatInvoice,
+    requestVatInvoice: requestVatInvoice,
     addAuditLog: addAuditLog
   };
 

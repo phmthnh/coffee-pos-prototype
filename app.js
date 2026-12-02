@@ -20,7 +20,8 @@
     qrSelectedCategory: 'ALL',    // 'ALL' | 'COFFEE' | 'TEA' | 'FREEZE' | 'PASTRY'
     searchQuery: '',
     selectedCartUid: null,
-    ExpandedCartModifierUid: null,
+    customerTab: 'menu',
+    editor: null,
     buzzerNumber: 12,
     pendingPinCallback: null,
     pendingPinReason: '',
@@ -38,13 +39,11 @@
       2000: 0,
       1000: 0
     },
-    qrCart: [
-      { itemId: 'MN-08', name: 'Trà Sen Vàng (Hạt Sen & Kem Macchiato)', size: 'L', price: 65000, qty: 1, sugar: '70', ice: 'LESS', toppings: [], note: '' },
-      { itemId: 'MN-01', name: 'Phin Sữa Đá Highlands', size: 'M', price: 39000, qty: 1, sugar: '100', ice: 'NORMAL', toppings: [], note: '' }
-    ],
+    qrCart: [],
     qrTableName: 'Bàn 09',
     qrMember: null,
-    qrCustomizingItem: null
+    lastQrOrder: null,
+    qrSubmitting: false
   };
 
   const CATEGORY_MAP = {
@@ -254,7 +253,7 @@
   };
 
   window.openDualWindow = function () {
-    const url = window.location.pathname + '?role=customer';
+    const url = window.location.pathname + '?role=customer&tab=counter';
     window.open(url, '_blank', 'width=1180,height=800');
     showToast(
       'Đã mở Cửa sổ phụ Khách hàng (CFD)',
@@ -378,7 +377,7 @@
   function renderPosCategoriesAndMenu() {
     const st = window.FnBDB.getState();
     const activeChannel = (st.activeCart && st.activeCart.channel) ? st.activeCart.channel : 'DINE_IN';
-    const enrichedMenu = window.FnBDB.getMenuWithDynamicCosting('M', activeChannel);
+    const enrichedMenu = st.menuItems;
 
     const counts = { ALL: enrichedMenu.length, COFFEE: 0, TEA: 0, FREEZE: 0, PASTRY: 0 };
     enrichedMenu.forEach(function (m) {
@@ -430,72 +429,121 @@
 
     grid.innerHTML = filtered.map(function (item) {
       const icon = CATEGORY_ICONS[item.iconType] || '☕';
-      const pS = item.prices.S || item.prices.M;
-      const pM = item.prices.M;
-      const pL = item.prices.L || item.prices.M;
-      const isBakery = item.iconType === 'bakery';
-      const soldOutClass = item.isOutOfStock ? ' sold-out' : '';
-      const marginColor = item.marketGrossMarginPct < 68 ? 'color:var(--status-warning);' : 'color:var(--status-success);';
-
-      return (
-        '<article class="product-touch-card' + soldOutClass + '" ' +
-          'data-product-id="' + escapeHtml(item.id) + '" ' +
-          'data-sku="' + escapeHtml(item.shortcut || item.sku) + '" ' +
-          'oncontextmenu="window.onProductCardContextMenu(event, \'' + escapeHtml(item.id) + '\')" ' +
-          'style="' + (item.isOutOfStock ? 'opacity:0.55; filter:grayscale(0.6);' : '') + '">' +
-          '<div class="product-card-top" onclick="window.quickAddProduct(\'' + escapeHtml(item.id) + '\', \'M\')">' +
-            '<div class="product-avatar">' + icon + '</div>' +
-            '<div class="product-meta-badges" style="display:flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:flex-end;">' +
-              '<span class="sku-shortcut-tag">SKU: ' + escapeHtml(item.shortcut || item.sku) + '</span>' +
-              '<span class="margin-mini-tag" style="' + marginColor + '">COGS: ' + formatVND(item.marketCost) + ' (' + item.marketGrossMarginPct + '%)</span>' +
-              '<button type="button" class="qty-touch-btn" style="width:28px; height:28px; font-size:14px;" title="Tùy chọn món (Cảm ứng / Chuột phải)" onclick="event.stopPropagation(); window.openTouchContextMenuForButton(event, \'PRODUCT\', \'' + escapeHtml(item.id) + '\')">⋮</button>' +
-            '</div>' +
-          '</div>' +
-          '<div class="product-card-body" onclick="window.quickAddProduct(\'' + escapeHtml(item.id) + '\', \'M\')">' +
-            '<h3 class="product-title">' + escapeHtml(item.name) + (item.isOutOfStock ? ' [HẾT HÀNG 86]' : '') + '</h3>' +
-            '<div class="product-price-range">' +
-              (isBakery
-                ? (formatVND(pM) + ' / phần • Đã bán: ' + item.soldCountToday)
-                : (Math.round(pS / 1000) + 'k • ' + Math.round(pM / 1000) + 'k • ' + Math.round(pL / 1000) + 'k • Đã bán: ' + item.soldCountToday)) +
-            '</div>' +
-          '</div>' +
-          '<div class="size-quick-matrix">' +
-            (isBakery
-              ? '<button type="button" class="size-tap-btn default-size" style="grid-column:1/-1;" onclick="window.quickAddProduct(\'' + escapeHtml(item.id) + '\', \'M\')">' +
-                  '<span class="size-label">CHẠM THÊM MÓN ★</span><span class="size-price">' + formatVND(pM) + '</span>' +
-                '</button>'
-              : '<button type="button" class="size-tap-btn" onclick="window.quickAddProduct(\'' + escapeHtml(item.id) + '\', \'S\')">' +
-                  '<span class="size-label">S</span><span class="size-price">' + Math.round(pS / 1000) + 'k</span>' +
-                '</button>' +
-                '<button type="button" class="size-tap-btn default-size" onclick="window.quickAddProduct(\'' + escapeHtml(item.id) + '\', \'M\')">' +
-                  '<span class="size-label">M ★</span><span class="size-price">' + Math.round(pM / 1000) + 'k</span>' +
-                '</button>' +
-                '<button type="button" class="size-tap-btn" onclick="window.quickAddProduct(\'' + escapeHtml(item.id) + '\', \'L\')">' +
-                  '<span class="size-label">L</span><span class="size-price">' + Math.round(pL / 1000) + 'k</span>' +
-                '</button>'
-            ) +
-          '</div>' +
-        '</article>'
-      );
+      const price = Math.min(...Object.values(item.prices));
+      return `
+        <article class="product-touch-card${item.isOutOfStock ? ' sold-out' : ''}"
+          data-product-id="${escapeHtml(item.id)}" oncontextmenu="window.onProductCardContextMenu(event, '${item.id}')">
+          <button type="button" class="product-select" onclick="window.quickAddProduct('${item.id}', 'M')" ${item.isOutOfStock ? 'disabled' : ''}>
+            <span class="product-avatar" aria-hidden="true">${icon}</span>
+            <span class="product-title">${escapeHtml(item.name)}</span>
+            <span class="product-price-range">${item.isOutOfStock ? 'Hết hàng' : (item.iconType === 'bakery' ? '' : 'Từ ') + formatVND(price)}</span>
+          </button>
+          <button type="button" class="product-actions" aria-label="Thao tác món ${escapeHtml(item.name)}"
+            onclick="window.openTouchContextMenuForButton(event, 'PRODUCT', '${item.id}')">⋯</button>
+        </article>`;
     }).join('');
   }
 
+  function showItemEditor(itemId, options = {}) {
+    const st = window.FnBDB.getState();
+    const product = st.menuItems.find(item => item.id === itemId);
+    if (!product || product.isOutOfStock) {
+      showToast('Món đang hết hàng', 'Chọn món khác hoặc kiểm tra lại tình trạng bán.', 'warning');
+      return;
+    }
+    const current = options.line || {};
+    const drink = product.iconType !== 'bakery';
+    const checked = (value, currentValue) => value === currentValue ? ' checked' : '';
+    const radioGroup = (title, name, entries, selected) => `
+      <fieldset><legend>${title}</legend><div class="editor-choices">
+        ${entries.map(entry => `<label><input type="radio" name="${name}" value="${entry.code}"${checked(entry.code, selected)} />
+          <span>${escapeHtml(entry.label)}${entry.detail ? `<small>${escapeHtml(entry.detail)}</small>` : ''}</span></label>`).join('')}
+      </div></fieldset>`;
+    const size = current.size || options.size || 'M';
+    const sizes = st.modifiers.sizes.map(entry => ({
+      code: entry.code, label: entry.code + ' · ' + entry.volumeMl + ' ml', detail: formatVND(product.prices[entry.code])
+    }));
+    const selectedToppings = new Set((current.toppings || []).map(topping => topping.id));
+    $('itemEditorTitle').textContent = product.name;
+    $('itemEditorMode').textContent = options.line ? 'Chỉnh món' : 'Tùy chỉnh món';
+    $('itemEditorOptions').innerHTML = `
+      ${drink ? radioGroup('Cỡ ly', 'size', sizes, size) : ''}
+      ${drink ? radioGroup('Lượng đường', 'sugar', st.modifiers.sugarLevels.map(entry => ({ code: entry.code, label: entry.code + '%' })), current.sugar || '100') : ''}
+      ${drink ? radioGroup('Lượng đá', 'ice', st.modifiers.iceLevels, current.ice || 'NORMAL') : ''}
+      ${drink ? `<fieldset><legend>Topping</legend><div class="editor-toppings">
+        ${st.modifiers.toppings.map(topping => `<label><input type="checkbox" name="topping" value="${topping.id}"${selectedToppings.has(topping.id) ? ' checked' : ''} />
+          <span>${escapeHtml(topping.name)}</span><small>+${formatVND(topping.price)}</small></label>`).join('')}
+      </div></fieldset>` : ''}
+      <div class="editor-fields">
+        <label>Số lượng<input name="quantity" type="number" required min="1" max="${Math.max(999, current.qty || 1)}" value="${current.qty || 1}" /></label>
+        ${options.customer ? '' : `<label>Hình thức cho cả đơn
+          <select name="channel">${st.modifiers.channels.map(entry => `<option value="${entry.code}"${entry.code === st.activeCart.channel ? ' selected' : ''}>${escapeHtml(entry.label.split(' (')[0])}</option>`).join('')}</select>
+        </label>`}
+      </div>
+      <label class="editor-note">Ghi chú pha chế<textarea name="note" maxlength="250" rows="2" placeholder="Ví dụ: để đá riêng">${escapeHtml(current.note || '')}</textarea></label>`;
+    uiState.editor = { product, ...options };
+    updateItemEditorTotal();
+    $('itemEditor').showModal();
+  }
+
+  function readItemEditor() {
+    const data = new FormData($('itemEditorForm'));
+    const toppingIds = new Set(data.getAll('topping'));
+    const toppings = window.FnBDB.getState().modifiers.toppings.filter(topping => toppingIds.has(topping.id));
+    return {
+      size: data.get('size') || 'M', sugar: data.get('sugar') || '100', ice: data.get('ice') || 'NORMAL',
+      qty: Number(data.get('quantity')), toppings, note: data.get('note').trim(), channel: data.get('channel')
+    };
+  }
+
+  function updateItemEditorTotal() {
+    const { product, line } = uiState.editor;
+    const selection = readItemEditor();
+    const price = line?.isComplimentary ? 0
+      : product.prices[selection.size] + selection.toppings.reduce((sum, topping) => sum + topping.price, 0);
+    $('itemEditorSubmit').textContent = (line ? 'Lưu thay đổi' : 'Thêm vào đơn') + ' · ' + formatVND(price * selection.qty);
+  }
+
+  function bindItemEditor() {
+    const editor = $('itemEditor');
+    const form = $('itemEditorForm');
+    $('itemEditorClose').onclick = $('itemEditorCancel').onclick = () => editor.close();
+    editor.addEventListener('click', event => { if (event.target === editor) editor.close(); });
+    form.addEventListener('input', updateItemEditorTotal);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      const { product, line, customer, qrIndex } = uiState.editor;
+      const { channel, ...selection } = readItemEditor();
+      if (customer) {
+        if (line) uiState.qrCart[qrIndex] = { ...line, ...selection };
+        else window.addQrMobileItem(product.id, selection.size, selection);
+        renderCustomerView();
+      } else if (line) {
+        window.FnBDB.updateCartItem(line.uid, selection, channel);
+      } else {
+        window.FnBDB.addToCart(product.id, selection, channel);
+      }
+      editor.close();
+      if (customer && line) window.openQrCartReviewModal();
+    });
+  }
+
   window.quickAddProduct = function (itemId, sizeCode) {
-    requireManagerPinOrExecute('PERM_POS_SELL', 'Thêm món và tạo đơn hàng POS', function () {
-      const st = window.FnBDB.getState();
-      const item = st.menuItems.find(function (m) { return m.id === itemId; });
-      if (!item) return;
-      if (item.isOutOfStock) {
-        showToast('Món đang tạm hết hàng (86)!', 'Bấm nút ⋮ hoặc Click chuột phải vào thẻ món để mở bán trở lại.', 'warning');
-        return;
-      }
-      const summary = window.FnBDB.addToCart(itemId, { size: sizeCode || 'M', sugar: '100', ice: 'NORMAL', toppings: [], qty: 1 });
-      if (summary && summary.cart.items.length) {
-        const lastItem = summary.cart.items[summary.cart.items.length - 1];
-        uiState.selectedCartUid = lastItem.uid;
-      }
+    requireManagerPinOrExecute('PERM_POS_SELL', 'Thêm món vào đơn', function () {
+      showItemEditor(itemId, { size: sizeCode });
     }, 'CASHIER');
   };
+
+  function itemModifiers(item) {
+    const st = window.FnBDB.getState();
+    const bakery = st.menuItems.find(product => product.id === item.itemId)?.iconType === 'bakery';
+    const ice = st.modifiers.iceLevels.find(entry => entry.code === item.ice)?.label || item.ice;
+    return [
+      ...(bakery ? [] : [item.size, item.sugar + '% đường', ice]),
+      ...(item.toppings || []).map(topping => topping.name || topping),
+      item.note
+    ].filter(Boolean).join(' · ');
+  }
 
   function renderPosActiveCart() {
     const st = window.FnBDB.getState();
@@ -519,7 +567,7 @@
     if (chBadge) chBadge.textContent = channelMap[cart.channel] || cart.channel;
 
     const tblText = $('selectedTableText');
-    if (tblText) tblText.textContent = cart.tableName || 'Bàn 01';
+    if (tblText) tblText.textContent = cart.channel === 'DINE_IN' ? cart.tableName || 'Tại quầy' : 'Không dùng bàn';
 
     const buzzerEl = $('selectedBuzzerText');
     const activeBuzzer = cart.buzzerNumber || uiState.buzzerNumber;
@@ -538,113 +586,28 @@
         }
       }
     } else {
-      if (memNameEl) memNameEl.textContent = 'Khách vãng lai (Chạm hoặc bấm F2 để gắn SĐT)';
-      if (memTierEl) memTierEl.textContent = cart.voucherCode ? ('Đã áp mã Voucher: ' + cart.voucherCode) : 'Chưa áp thẻ thành viên • Chạm để tra cứu SĐT';
+      if (memNameEl) memNameEl.textContent = 'Thêm khách thành viên';
+      if (memTierEl) memTierEl.textContent = cart.voucherCode ? ('Đã áp mã Voucher: ' + cart.voucherCode) : '';
     }
 
-    // Cart Items List
     const listEl = $('posCartItemsList');
-    if (listEl) {
-      if (!cart.items.length) {
-        listEl.innerHTML =
-          '<div style="padding:36px 16px; text-align:center; color:var(--text-muted);">' +
-            '<div style="font-size:32px; margin-bottom:8px;">☕</div>' +
-            '<div style="font-weight:700; color:var(--text-secondary);">Giỏ hàng đang trống</div>' +
-            '<div style="font-size:12px; margin-top:4px;">Chạm vào nút <strong>[S] [M] [L]</strong> trên thẻ món hoặc bấm <strong>F1</strong> gõ mã tắt (VD: <code>psd</code>, <code>tsv</code>) + Enter!</div>' +
-          '</div>';
-      } else {
-        listEl.innerHTML = cart.items.map(function (ci, idx) {
-          const isSelected = ci.uid === uiState.selectedCartUid;
-          const isExpanded = ci.uid === uiState.ExpandedCartModifierUid || isSelected;
-          const menuItem = st.menuItems.find(function (m) { return m.id === ci.itemId; });
-          const isBakery = menuItem && menuItem.iconType === 'bakery';
-
-          const iceLabelMap = { NORMAL: 'Đá chuẩn', LESS: 'Ít đá', SEPARATE: 'Đá riêng', NONE: 'Không đá' };
-          const topText = (ci.toppings || []).map(function (t) { return '+' + t.name; }).join(', ');
-          const modSummary = isBakery
-            ? (ci.note || 'Nướng nóng chuẩn quầy')
-            : (ci.sugar + '% Đường • ' + (iceLabelMap[ci.ice] || ci.ice) + (topText ? ' • ' + topText : '') + (ci.note ? ' • "' + ci.note + '"' : ''));
-
-          let modifierDrawerHtml = '';
-          if (isExpanded) {
-            if (!isBakery) {
-              const sizeBtns = ['S', 'M', 'L'].map(function (sz) {
-                const active = ci.size === sz ? 'background:var(--brand-primary); color:#fff; border-color:var(--brand-primary);' : '';
-                return '<button type="button" class="util-btn" style="padding:4px 10px; min-height:30px; font-size:11px; ' + active + '" onclick="event.stopPropagation(); window.changeCartItemSize(\'' + ci.uid + '\', \'' + sz + '\')">Size ' + sz + '</button>';
-              }).join('');
-
-              const sugarBtns = ['0', '30', '50', '70', '100'].map(function (sg) {
-                const active = String(ci.sugar) === sg ? 'background:var(--brand-accent); color:#111; font-weight:800;' : '';
-                return '<button type="button" class="util-btn" style="padding:4px 8px; min-height:28px; font-size:11px; ' + active + '" onclick="event.stopPropagation(); window.changeCartItemSugar(\'' + ci.uid + '\', \'' + sg + '\')">' + sg + '%</button>';
-              }).join('');
-
-              const iceBtns = [
-                { code: 'NONE', label: '0% Đá' },
-                { code: 'LESS', label: 'Ít đá' },
-                { code: 'SEPARATE', label: 'Đá riêng' },
-                { code: 'NORMAL', label: 'Đá chuẩn' }
-              ].map(function (ic) {
-                const active = ci.ice === ic.code ? 'background:var(--status-info); color:#fff;' : '';
-                return '<button type="button" class="util-btn" style="padding:4px 8px; min-height:28px; font-size:11px; ' + active + '" onclick="event.stopPropagation(); window.changeCartItemIce(\'' + ci.uid + '\', \'' + ic.code + '\')">' + ic.label + '</button>';
-              }).join('');
-
-              // Display ALL 7/7 toppings (Fixed MED-01 / BUG-08)
-              const toppingBtns = st.modifiers.toppings.map(function (tp) {
-                const hasTop = (ci.toppings || []).some(function (t) { return t.id === tp.id; });
-                const active = hasTop ? 'background:var(--status-success); color:#fff; border-color:var(--status-success);' : '';
-                return '<button type="button" class="util-btn" style="padding:3px 8px; min-height:26px; font-size:10px; ' + active + '" onclick="event.stopPropagation(); window.toggleCartItemTopping(\'' + ci.uid + '\', \'' + tp.id + '\')">' + (hasTop ? '✓ ' : '+ ') + escapeHtml(tp.name) + ' (+' + Math.round(tp.price / 1000) + 'k)</button>';
-              }).join('');
-
-              modifierDrawerHtml =
-                '<div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border-subtle); display:flex; flex-direction:column; gap:6px;">' +
-                  '<div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;"><span style="font-size:10px; color:var(--text-muted); width:46px;">Size:</span>' + sizeBtns + '</div>' +
-                  '<div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;"><span style="font-size:10px; color:var(--text-muted); width:46px;">Đường:</span>' + sugarBtns + '</div>' +
-                  '<div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;"><span style="font-size:10px; color:var(--text-muted); width:46px;">Đá:</span>' + iceBtns + '</div>' +
-                  '<div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;"><span style="font-size:10px; color:var(--text-muted); width:46px;">Topping:</span>' + toppingBtns + '</div>' +
-                  '<div style="display:flex; align-items:center; gap:6px;" onclick="event.stopPropagation();">' +
-                    '<span style="font-size:10px; color:var(--text-muted); width:46px;">Ghi chú:</span>' +
-                    '<input type="text" class="search-input" style="height:28px; padding:0 8px; font-size:11px; flex:1;" placeholder="VD: Ít sữa, để kem riêng, không ống hút..." value="' + escapeHtml(ci.note || '') + '" onchange="window.changeCartItemNote(\'' + ci.uid + '\', this.value)" />' +
-                  '</div>' +
-                '</div>';
-            } else {
-              modifierDrawerHtml =
-                '<div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border-subtle); display:flex; align-items:center; gap:6px;" onclick="event.stopPropagation();">' +
-                  '<span style="font-size:10px; color:var(--text-muted); width:46px;">Ghi chú:</span>' +
-                  '<input type="text" class="search-input" style="height:28px; padding:0 8px; font-size:11px; flex:1;" placeholder="VD: Nướng giòn nóng, cắt đôi..." value="' + escapeHtml(ci.note || '') + '" onchange="window.changeCartItemNote(\'' + ci.uid + '\', this.value)" />' +
-                '</div>';
-            }
-          }
-
-          return (
-            '<div class="cart-item-card' + (isSelected ? ' selected' : '') + '" ' +
-              'onclick="window.selectCartItem(\'' + ci.uid + '\')" ' +
-              'oncontextmenu="window.onCartItemContextMenu(event, \'' + ci.uid + '\')">' +
-              '<div class="cart-item-main">' +
-                '<div class="cart-item-title-group">' +
-                  '<div class="cart-item-name">' +
-                    '<span>' + (idx + 1) + '. ' + escapeHtml(ci.name) + '</span>' +
-                    '<span class="cart-size-pill">Size ' + escapeHtml(ci.size) + '</span>' +
-                    (ci.isComplimentary ? '<span class="status-pill warning">TẶNG 0đ</span>' : '') +
-                  '</div>' +
-                  '<div class="cart-item-mods">' + escapeHtml(modSummary) + ' • <span class="mono" style="color:var(--text-muted);">Giá vốn BOM: ' + formatVND(ci.lineMarketCogs) + '</span></div>' +
-                '</div>' +
-                '<div class="cart-qty-controls" onclick="event.stopPropagation();">' +
-                  '<button type="button" class="qty-touch-btn" onclick="window.adjustCartItemQty(\'' + ci.uid + '\', -1)" title="Giảm số lượng (-)">−</button>' +
-                  '<span class="qty-num">' + ci.qty + '</span>' +
-                  '<button type="button" class="qty-touch-btn" onclick="window.adjustCartItemQty(\'' + ci.uid + '\', 1)" title="Tăng số lượng (+)">+</button>' +
-                '</div>' +
-                '<div style="display:flex; align-items:center; gap:4px;">' +
-                  '<div class="cart-item-price">' + formatVND(ci.lineTotal) + '</div>' +
-                  '<button type="button" class="qty-touch-btn" style="width:28px; height:28px; font-size:14px;" onclick="event.stopPropagation(); window.openTouchContextMenuForButton(event, \'CART\', \'' + ci.uid + '\')" title="Thao tác món (Tặng 0đ / Tách món)">⋮</button>' +
-                  '<button type="button" class="qty-touch-btn" style="color:var(--status-danger); width:28px; height:28px;" onclick="event.stopPropagation(); window.requestRemoveCartItem(\'' + ci.uid + '\')" title="Xóa món (Del)">✕</button>' +
-                '</div>' +
-              '</div>' +
-              modifierDrawerHtml +
-            '</div>'
-          );
-        }).join('');
-      }
-    }
+    listEl.innerHTML = cart.items.map(function (item) {
+      return `<div class="cart-item-card" oncontextmenu="window.onCartItemContextMenu(event, '${item.uid}')">
+        <div class="cart-item-main">
+          <button type="button" class="cart-edit" onclick="window.selectCartItem('${item.uid}')">
+            <strong>${escapeHtml(item.name)}</strong>
+            <span>${escapeHtml(itemModifiers(item))}</span>
+          </button>
+          <div class="cart-qty-controls">
+            <button type="button" class="qty-touch-btn" aria-label="Giảm số lượng" onclick="window.adjustCartItemQty('${item.uid}', -1)">−</button>
+            <span class="qty-num">${item.qty}</span>
+            <button type="button" class="qty-touch-btn" aria-label="Tăng số lượng" onclick="window.adjustCartItemQty('${item.uid}', 1)">+</button>
+          </div>
+          <div class="cart-item-price">${formatVND(item.lineTotal)}</div>
+          <button type="button" class="qty-touch-btn" aria-label="Thao tác món" onclick="window.openTouchContextMenuForButton(event, 'CART', '${item.uid}')">⋯</button>
+        </div>
+      </div>`;
+    }).join('') || '<p class="cart-empty">Giỏ hàng trống. Chọn món để bắt đầu.</p>';
 
     // Smart Cash Denominations
     const totalPay = summary.grandTotalPayable;
@@ -656,14 +619,13 @@
         { label: '200.000đ', val: 200000 },
         { label: '500.000đ', val: 500000 }
       ];
-      denomRow.innerHTML = suggestions.map(function (s) {
+      denomRow.innerHTML = suggestions.filter(entry => totalPay > 0 && entry.val >= totalPay).map(function (s) {
         return '<button type="button" class="cash-denom-btn" onclick="window.quickCashCheckout(' + s.val + ')">' + escapeHtml(s.label) + '</button>';
       }).join('');
     }
 
     // Totals Box
     if ($('cartTotalQty')) $('cartTotalQty').textContent = String(summary.totalQty);
-    if ($('cartLiveBomCost')) $('cartLiveBomCost').textContent = formatVND(summary.totalMarketCogs);
     if ($('cartSubtotalText')) $('cartSubtotalText').textContent = formatVND(summary.subtotal);
     if ($('cartDiscountText')) $('cartDiscountText').textContent = '-' + formatVND(summary.totalDiscount);
     if ($('cartVatRateLabel')) {
@@ -675,8 +637,8 @@
 
   window.selectCartItem = function (uid) {
     uiState.selectedCartUid = uid;
-    uiState.ExpandedCartModifierUid = uid;
-    renderPosActiveCart();
+    const line = window.FnBDB.getState().activeCart.items.find(item => item.uid === uid);
+    if (line) showItemEditor(line.itemId, { line });
   };
 
   window.adjustCartItemQty = function (uid, delta) {
@@ -692,34 +654,6 @@
 
   window.changeCartItemSize = function (uid, sizeCode) {
     window.FnBDB.updateCartItem(uid, { size: sizeCode });
-  };
-
-  window.changeCartItemSugar = function (uid, sugarCode) {
-    window.FnBDB.updateCartItem(uid, { sugar: sugarCode });
-  };
-
-  window.changeCartItemIce = function (uid, iceCode) {
-    window.FnBDB.updateCartItem(uid, { ice: iceCode });
-  };
-
-  window.changeCartItemNote = function (uid, noteText) {
-    window.FnBDB.updateCartItem(uid, { note: String(noteText || '').trim() });
-  };
-
-  window.toggleCartItemTopping = function (uid, toppingId) {
-    const st = window.FnBDB.getState();
-    const item = st.activeCart.items.find(function (i) { return i.uid === uid; });
-    const topDef = st.modifiers.toppings.find(function (t) { return t.id === toppingId; });
-    if (!item || !topDef) return;
-
-    const current = (item.toppings || []).slice();
-    const idx = current.findIndex(function (t) { return t.id === toppingId; });
-    if (idx >= 0) {
-      current.splice(idx, 1);
-    } else {
-      current.push({ id: topDef.id, name: topDef.name, price: topDef.price });
-    }
-    window.FnBDB.updateCartItem(uid, { toppings: current });
   };
 
   window.requestRemoveCartItem = function (uid) {
@@ -822,7 +756,11 @@
 
     if (uiState.splitMode === 'EQUAL') {
       const n = uiState.splitEqualParts || 2;
-      const perPerson = Math.round(summary.grandTotalPayable / n);
+      const perPerson = Math.floor(summary.grandTotalPayable / n);
+      const remainder = summary.grandTotalPayable % n;
+      const shares = remainder
+        ? (n - remainder) + ' × ' + formatVND(perPerson) + ' · ' + remainder + ' × ' + formatVND(perPerson + 1)
+        : n + ' × ' + formatVND(perPerson);
       body.innerHTML =
         '<div style="display:flex; flex-direction:column; gap:12px;">' +
           modeTabs +
@@ -839,8 +777,8 @@
             '</div>' +
           '</div>' +
           '<div style="padding:14px; border-radius:8px; background:var(--brand-accent-light); border:1px solid var(--brand-accent); display:flex; justify-content:space-between; align-items:center;">' +
-            '<span style="font-weight:700;">MỖI NGƯỜI THANH TOÁN (1/' + n + ' Bill):</span>' +
-            '<span class="mono" style="font-weight:800; font-size:20px; color:var(--brand-accent);">' + formatVND(perPerson) + '</span>' +
+            '<span style="font-weight:700;">Số tiền mỗi phần</span>' +
+            '<span class="mono" style="font-weight:800; font-size:20px; color:var(--brand-accent);">' + shares + '</span>' +
           '</div>' +
           '<div style="font-size:12px; color:var(--text-secondary);">Xác nhận sẽ hoàn tất thanh toán toàn bộ đơn gốc (' + formatVND(summary.grandTotalPayable) + '), in phiếu chia ' + n + ' phần, trừ kho BOM và đẩy xuống KDS!</div>' +
         '</div>';
@@ -897,16 +835,13 @@
     renderSplitBillModalContent();
   };
 
-  window.confirmSplitBillAction = function () {
+  window.confirmSplitBillAction = async function () {
     const st = window.FnBDB.getState();
 
     if (uiState.splitMode === 'EQUAL') {
-      const n = uiState.splitEqualParts || 2;
       window.closeModal('splitBillModal');
       const summary = window.FnBDB.getActiveCartSummary();
-      const perPerson = Math.round(summary.grandTotalPayable / n);
       window.processPayment('CASH', summary.grandTotalPayable, 0);
-      showToast('Đã thanh toán Chia đều ' + n + ' người!', 'Mỗi khách thanh toán ' + formatVND(perPerson) + ' (Tổng ' + formatVND(summary.grandTotalPayable) + ').', 'success');
       return;
     }
 
@@ -942,11 +877,12 @@
       auditAction: 'SPLIT_BILL_CHECKOUT'
     });
 
-    if (!completedSub) return;
+    if (!completedSub) return confirmStoredOrder(null);
 
     // Remove only the split items from original cart
     st.activeCart.items = st.activeCart.items.filter(function (ci) { return !selectedUids.includes(ci.uid); });
     window.FnBDB.setCartMeta({});
+    if (!await confirmStoredOrder(completedSub)) return;
 
     window.closeModal('splitBillModal');
     showReceiptPreviewModal(completedSub, completedSub.total, 0);
@@ -1067,13 +1003,30 @@
         return;
       }
       const paid = cashGiven === 'EXACT' ? summary.grandTotalPayable : Number(cashGiven) || summary.grandTotalPayable;
+      if (paid < summary.grandTotalPayable) {
+        showToast('Tiền khách đưa chưa đủ', 'Số cần thu ' + formatVND(summary.grandTotalPayable), 'warning');
+        return;
+      }
       const change = Math.max(0, paid - summary.grandTotalPayable);
       window.processPayment('CASH', paid, change);
     }, 'CASHIER');
   };
 
+  async function confirmStoredOrder(order) {
+    if (!order) {
+      showToast('Chưa ghi được đơn', window.FnBDB.getLastOrderError() || 'Kiểm tra lại giỏ hàng.', 'warning');
+      return false;
+    }
+    try {
+      await window.FnBSQL.flush();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   window.processPayment = function (method, cashGiven, changeAmount) {
-    requireManagerPinOrExecute('PERM_POS_SELL', 'Thanh toán đơn hàng POS (' + (method || 'CASH') + ')', function () {
+    requireManagerPinOrExecute('PERM_POS_SELL', 'Thanh toán đơn hàng POS (' + (method || 'CASH') + ')', async function () {
       const summary = window.FnBDB.getActiveCartSummary();
       if (!summary.cart.items.length) {
         showToast('Giỏ hàng đang trống!', 'Hãy chạm chọn món trên thực đơn trước khi bấm Thanh toán (F9/F10).', 'warning');
@@ -1085,7 +1038,7 @@
         source: 'POS Thu Ngân',
         buzzerNumber: uiState.buzzerNumber
       });
-      if (!completed) return;
+      if (!await confirmStoredOrder(completed)) return;
 
       const given = cashGiven || completed.total;
       const change = changeAmount !== undefined ? changeAmount : Math.max(0, given - completed.total);
@@ -1111,7 +1064,7 @@
             '<strong>' + (i + 1) + '. ' + escapeHtml(ci.name) + ' (' + escapeHtml(ci.size) + ') x' + ci.qty + '</strong>' +
             '<div style="font-size:11px; color:#444;">' + ci.sugar + '% Đường | ' + escapeHtml(ci.ice) + (tops ? ' | ' + escapeHtml(tops) : '') + (ci.note ? ' | "' + escapeHtml(ci.note) + '"' : '') + '</div>' +
           '</div>' +
-          '<span class="mono" style="font-weight:700;">' + formatVND(ci.lineTotal || (ci.unitPrice * ci.qty)) + '</span>' +
+          '<span class="mono" style="font-weight:700;">' + formatVND(ci.lineTotal ?? (ci.unitPrice * ci.qty)) + '</span>' +
         '</div>'
       );
     }).join('');
@@ -1130,7 +1083,7 @@
           '<div style="text-align:center; border-bottom:2px dashed #222; padding-bottom:8px; margin-bottom:8px;">' +
             '<div style="font-weight:800; font-size:15px;">HIGHLANDS / TCH FLAGSHIP</div>' +
             '<div style="font-size:11px;">CN01 Nguyễn Huệ, Quận 1, TP.HCM</div>' +
-            '<div style="font-weight:800; font-size:13px; margin-top:4px;">PHIẾU THANH TOÁN ' + escapeHtml(order.orderNumber) + ' (' + escapeHtml(order.tableName) + (order.buzzerNumber ? ' • Rung #' + order.buzzerNumber : '') + ')</div>' +
+            '<div style="font-weight:800; font-size:13px; margin-top:4px;">PHIẾU THỬ NGHIỆM ' + escapeHtml(order.orderNumber) + ' (' + escapeHtml(order.tableName) + (order.buzzerNumber ? ' • Rung #' + order.buzzerNumber : '') + ')</div>' +
             '<div style="font-size:11px;">' + escapeHtml(order.timestamp) + ' • Phương thức: ' + escapeHtml(order.paymentMethod) + '</div>' +
           '</div>' +
           itemsRows +
@@ -1140,7 +1093,6 @@
             '<div style="display:flex; justify-content:space-between;"><span>Thuế GTGT (VAT đã bóc tách):</span><span>' + formatVND(order.vatOutput) + '</span></div>' +
             '<div style="display:flex; justify-content:space-between; font-weight:800; font-size:15px; border-top:1px solid #222; padding-top:4px;"><span>TỔNG THANH TOÁN:</span><span>' + formatVND(order.total) + '</span></div>' +
             '<div style="display:flex; justify-content:space-between; font-size:11px;"><span>Khách đưa: ' + formatVND(cashGiven || order.total) + '</span><span>Tiền thừa: ' + formatVND(changeAmount || 0) + '</span></div>' +
-            '<div style="font-size:10px; color:#555; margin-top:4px;">[Hạch toán ERP] Giá vốn BOM đã trừ kho: ' + formatVND(order.marketCogs) + '</div>' +
           '</div>' +
         '</div>' +
         '<div style="background:#FFFDF7; color:#111; padding:12px; border-radius:8px; border:2px dashed #B22830; font-family:var(--font-mono);">' +
@@ -1506,8 +1458,7 @@
     }, 'BARISTA');
   };
 
-  window.simulateIncomingGrabOrder = function () {
-    // Route through checkoutCustomOrder so it persists in localStorage, depletes BOM, updates GrabFood fee & P&L!
+  window.simulateIncomingGrabOrder = async function () {
     const completed = window.FnBDB.checkoutCustomOrder({
       channel: 'GRABFOOD',
       tableName: 'GrabFood Delivery',
@@ -1518,10 +1469,11 @@
       ]
     }, {
       paymentMethod: 'EWALLET',
-      source: 'GrabFood Webhook API',
+      source: 'GrabFood · đơn mô phỏng',
+      sample: true,
       skipTableUpdate: true
     });
-    if (completed) {
+    if (await confirmStoredOrder(completed)) {
       showToast('Đơn GrabFood mới ' + completed.orderNumber + ' vừa nổ!', 'Đã đẩy vào KDS Quầy Bar, tự động trừ kho BOM (kèm bao bì mang đi) và trích 22% phí sàn GrabFood vào P&L.', 'info');
     }
   };
@@ -1631,138 +1583,67 @@
   // ============================================================================
   // 7. ROLE 2: CUSTOMER VIEW (CFD DUAL SCREEN & FULL 22-ITEM QR ORDER) - FIXED CRIT-07 & HIGH-08
   // ============================================================================
-  function renderCustomerView() {
-    const st = window.FnBDB.getState();
-    const summary = window.FnBDB.getActiveCartSummary();
-    const cart = summary.cart;
-
-    // 1. CFD Mirror
-    if ($('cfdOrderMetaBadge')) {
-      $('cfdOrderMetaBadge').textContent = (cart.orderNumber || '#093') + ' • ' + (cart.tableName || 'Tại quầy');
-    }
-
-    const cfdList = $('cfdCartMirrorList');
-    if (cfdList) {
-      if (!cart.items.length) {
-        cfdList.innerHTML = '<div style="padding:28px; text-align:center; color:var(--text-muted);">Xin chào Quý khách! Mời Quý khách gọi món tại quầy.</div>';
-      } else {
-        cfdList.innerHTML = cart.items.map(function (ci, i) {
-          const tops = (ci.toppings || []).map(function (t) { return '+' + t.name; }).join(', ');
-          return (
-            '<div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-radius:8px; background:var(--bg-surface-2); border:1px solid var(--border-subtle);">' +
-              '<div>' +
-                '<div style="font-weight:800; font-size:14px;">' + (i + 1) + '. ' + escapeHtml(ci.name) + ' <span class="cart-size-pill">Size ' + escapeHtml(ci.size) + '</span> x' + ci.qty + '</div>' +
-                '<div style="font-size:11px; color:var(--text-secondary);">' + ci.sugar + '% Đường • ' + escapeHtml(ci.ice) + (tops ? ' • ' + escapeHtml(tops) : '') + '</div>' +
-              '</div>' +
-              '<span class="mono" style="font-weight:800; font-size:14px;">' + formatVND(ci.lineTotal) + '</span>' +
-            '</div>'
-          );
-        }).join('');
-      }
-    }
-
-    if ($('cfdGrandTotalDisplay')) $('cfdGrandTotalDisplay').textContent = formatVND(summary.grandTotalPayable);
-    if ($('cfdMemberName')) {
-      $('cfdMemberName').textContent = cart.customerId
-        ? ('👑 ' + cart.customerName + ' (Hạng ' + cart.customerTier + ')')
-        : 'Khách hàng (Đọc SĐT để tích điểm)';
-    }
-    if ($('cfdMemberPoints')) {
-      $('cfdMemberPoints').textContent = summary.totalDiscount > 0
-        ? ('Đã giảm giá ưu đãi: -' + formatVND(summary.totalDiscount))
-        : 'Tích 1 Bean cho mỗi 10.000đ chi tiêu';
-    }
-    if ($('cfdQrAmountText')) $('cfdQrAmountText').textContent = formatVND(summary.grandTotalPayable);
-    if ($('cfdQrMemoText')) {
-      $('cfdQrMemoText').textContent = (cart.orderNumber || 'HD093').replace('#', 'HD') + ' ' + (cart.tableName || 'QUAY');
-    }
-
-    // 2. Mobile QR Table Self-Ordering Simulator (ALL 22 ITEMS + Category Tabs + Customize + VIP Lookup)
-    const qrLoyaltyStatus = $('qrLoyaltyStatusText');
-    if (qrLoyaltyStatus) {
-      qrLoyaltyStatus.innerHTML = uiState.qrMember
-        ? ('<span style="color:var(--status-success); font-weight:700;">👑 ' + escapeHtml(uiState.qrMember.name) + ' (Hạng ' + escapeHtml(uiState.qrMember.tier) + ' • Giảm ' + uiState.qrMember.discountPct + '% • ' + uiState.qrMember.points + ' Beans)</span>')
-        : 'Nhập SĐT thành viên (VD: 0901234567) để nhận ưu đãi hạng thẻ & tích Beans.';
-    }
-
-    const qrMenuContainer = $('qrMobileMenuContainer');
-    if (qrMenuContainer) {
-      const catFilterTabs =
-        '<div style="display:flex; gap:4px; flex-wrap:wrap; padding-bottom:6px; border-bottom:1px solid var(--border-subtle);">' +
-          [
-            { code: 'ALL', label: 'Tất cả (' + st.menuItems.length + ')' },
-            { code: 'COFFEE', label: '☕ Cà phê' },
-            { code: 'TEA', label: '🍵 Trà' },
-            { code: 'FREEZE', label: '🧊 Freeze' },
-            { code: 'PASTRY', label: '🥐 Bánh' }
-          ].map(function (c) {
-            const active = uiState.qrSelectedCategory === c.code;
-            return '<button type="button" class="util-btn ' + (active ? 'highlight' : '') + '" style="padding:4px 8px; font-size:11px; min-height:28px;" onclick="window.setQrCategoryFilter(\'' + c.code + '\')">' + c.label + '</button>';
-          }).join('') +
-        '</div>';
-
-      const targetIcon = CATEGORY_MAP[uiState.qrSelectedCategory];
-      const visibleItems = st.menuItems.filter(function (m) {
-        if (m.isOutOfStock) return false;
-        return !targetIcon || m.iconType === targetIcon;
-      });
-
-      const itemsHtml = visibleItems.map(function (item) {
-        const icon = CATEGORY_ICONS[item.iconType] || '☕';
-        const isBakery = item.iconType === 'bakery';
-        return (
-          '<div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-radius:10px; background:var(--bg-surface-2); border:1px solid var(--border-subtle); gap:8px;">' +
-            '<div style="display:flex; align-items:center; gap:10px; flex:1;">' +
-              '<span style="font-size:20px;">' + icon + '</span>' +
-              '<div>' +
-                '<div style="font-weight:800; font-size:12px;">' + escapeHtml(item.name) + '</div>' +
-                '<div style="font-size:11px; color:var(--text-secondary);">' +
-                  (isBakery ? ('<strong>' + formatVND(item.prices.M) + '</strong>') : ('S: ' + Math.round(item.prices.S / 1000) + 'k • M: ' + Math.round(item.prices.M / 1000) + 'k • L: ' + Math.round(item.prices.L / 1000) + 'k')) +
-                '</div>' +
-              '</div>' +
-            '</div>' +
-            '<div style="display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end;">' +
-              (isBakery
-                ? '<button type="button" class="util-btn highlight" style="padding:4px 8px; font-size:11px;" onclick="window.addQrMobileItem(\'' + escapeHtml(item.id) + '\', \'M\')">+ Chọn</button>'
-                : '<button type="button" class="util-btn" style="padding:4px 7px; font-size:11px;" onclick="window.addQrMobileItem(\'' + escapeHtml(item.id) + '\', \'S\')">+S</button>' +
-                  '<button type="button" class="util-btn" style="padding:4px 7px; font-size:11px;" onclick="window.addQrMobileItem(\'' + escapeHtml(item.id) + '\', \'M\')">+M</button>' +
-                  '<button type="button" class="util-btn highlight" style="padding:4px 7px; font-size:11px;" onclick="window.addQrMobileItem(\'' + escapeHtml(item.id) + '\', \'L\')">+L</button>' +
-                  '<button type="button" class="util-btn" style="padding:4px 7px; font-size:11px;" title="Chọn % Đường, % Đá & Topping" onclick="window.openQrCustomizeModal(\'' + escapeHtml(item.id) + '\')">⚙️ Tùy chọn</button>'
-              ) +
-            '</div>' +
-          '</div>'
-        );
-      }).join('');
-
-      qrMenuContainer.innerHTML = catFilterTabs + itemsHtml;
-    }
-
-    const qrSummary = window.FnBDB.computeCartSummary({
-      channel: 'DINE_IN',
-      customerId: uiState.qrMember ? uiState.qrMember.id : null,
-      items: uiState.qrCart
+  function qrSummary() {
+    return window.FnBDB.computeCartSummary({
+      channel: 'DINE_IN', customerId: uiState.qrMember?.id, items: uiState.qrCart
     });
-    if ($('qrCartCount')) $('qrCartCount').textContent = String(qrSummary.totalQty);
-    if ($('qrCartTotalAmount')) $('qrCartTotalAmount').textContent = formatVND(qrSummary.grandTotalPayable);
   }
 
-  window.setQrCategoryFilter = function (cat) {
-    uiState.qrSelectedCategory = cat || 'ALL';
-    renderCustomerView();
+  window.switchCustomerTab = function (tab) {
+    uiState.customerTab = tab;
+    $('customerMenuPage').hidden = tab !== 'menu';
+    $('customerCounterPage').hidden = tab !== 'counter';
+    document.querySelectorAll('[data-customer-tab]').forEach(function (button) {
+      const active = button.dataset.customerTab === tab;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active);
+    });
   };
 
-  window.triggerCfdUpsellSizeL = function () {
+  function basketRows(items) {
+    return items.map(item => `
+      <div class="basket-line"><div><strong>${item.qty} × ${escapeHtml(item.name)}</strong>
+      <small>${escapeHtml(itemModifiers(item))}</small></div><strong>${formatVND(item.lineTotal)}</strong></div>`).join('');
+  }
+
+  function renderCustomerView() {
     const st = window.FnBDB.getState();
-    const target = (st.activeCart.items || []).find(function (ci) {
-      const m = st.menuItems.find(function (x) { return x.id === ci.itemId; });
-      return (!m || m.iconType !== 'bakery') && (ci.size === 'M' || ci.size === 'S');
-    });
-    if (!target) {
-      showToast('Không có đồ uống cần nâng Size L!', 'Giỏ hàng trống hoặc các đồ uống đều đã ở Size L.', 'info');
-      return;
-    }
-    window.FnBDB.updateCartItem(target.uid, { size: 'L' });
-    showToast('Khách đồng ý Upsell Size L trên CFD!', 'Đã nâng "' + target.name + '" lên Size L và đồng bộ giá + định lượng BOM tức thì.', 'success');
+    const { cart, grandTotalPayable, totalDiscount } = window.FnBDB.getActiveCartSummary();
+    const location = cart.channel === 'DINE_IN' ? cart.tableName || 'Tại quầy' :
+      st.modifiers.channels.find(entry => entry.code === cart.channel)?.label.split(' (')[0];
+    $('cfdOrderMetaBadge').textContent = cart.orderNumber + ' · ' + location;
+    $('cfdCartMirrorList').innerHTML = basketRows(cart.items) || '<p>Đơn của bạn sẽ hiển thị tại đây.</p>';
+    $('cfdGrandTotalDisplay').textContent = formatVND(grandTotalPayable);
+    $('cfdMemberName').textContent = cart.customerId ? cart.customerName : '';
+    $('cfdMemberPoints').textContent = totalDiscount ? 'Ưu đãi ' + formatVND(totalDiscount) : '';
+    $('qrLoyaltyStatusText').textContent = uiState.qrMember
+      ? uiState.qrMember.name + ' · Ưu đãi ' + uiState.qrMember.discountPct + '%' : '';
+    const categories = { ALL: 'Tất cả', COFFEE: 'Cà phê', TEA: 'Trà', FREEZE: 'Freeze', PASTRY: 'Bánh' };
+    const icon = CATEGORY_MAP[uiState.qrSelectedCategory];
+    const menu = st.menuItems.filter(item => !item.isOutOfStock && (!icon || icon === item.iconType));
+    $('qrMobileMenuContainer').innerHTML = `
+      <nav class="customer-categories" aria-label="Danh mục thực đơn">
+      ${Object.entries(categories).map(([key, label]) => `<button type="button"
+        aria-pressed="${uiState.qrSelectedCategory === key}" onclick="window.setQrCategoryFilter('${key}')">${label}</button>`).join('')}
+      </nav>
+      <div class="customer-menu-grid">
+      ${menu.map(item => `<button type="button" class="customer-menu-item" onclick="window.openQrCustomizeModal('${item.id}')">
+        <span class="customer-item-icon" aria-hidden="true">${CATEGORY_ICONS[item.iconType]}</span>
+        <span><strong>${escapeHtml(item.name)}</strong><small>${item.iconType === 'bakery' ? '' : 'Từ '}${formatVND(Math.min(...Object.values(item.prices)))}</small></span>
+        <span class="customer-item-add" aria-hidden="true">+</span>
+      </button>`).join('') || '<p>Danh mục này hiện chưa có món.</p>'}
+      </div>`;
+    const summary = qrSummary();
+    $('qrBasketPreview').innerHTML = basketRows(summary.cart.items) || '<p>Giỏ hàng trống.</p>';
+    $('qrCartCount').textContent = summary.totalQty;
+    $('qrCartTotalAmount').textContent = formatVND(summary.grandTotalPayable);
+    $('qrReviewButton').disabled = summary.totalQty === 0;
+  }
+
+  window.setQrCategoryFilter = function (category) {
+    uiState.qrSelectedCategory = category;
+    renderCustomerView();
+    $('qrMobileMenuContainer').querySelector('[aria-pressed="true"]')?.focus();
   };
 
   window.updateQrTableNumber = function (val) {
@@ -1774,7 +1655,7 @@
     const phoneInput = $('qrCustomerPhoneInput');
     const phone = phoneInput ? phoneInput.value.trim() : '';
     const st = window.FnBDB.getState();
-    const found = (st.loyaltyMembers || []).find(function (m) { return phone && (m.phone.includes(phone) || phone.includes(m.phone)); });
+    const found = (st.loyaltyMembers || []).find(function (m) { return phone && m.phone === phone; });
     if (found) {
       uiState.qrMember = found;
       renderCustomerView();
@@ -1793,7 +1674,7 @@
     const sz = sizeCode || 'M';
     const price = item.prices[sz] || item.prices.M;
     const opts = customOpts || {};
-    const sugar = opts.sugar || '70';
+    const sugar = opts.sugar || '100';
     const ice = opts.ice || 'NORMAL';
     const toppings = opts.toppings || [];
     const note = opts.note || '';
@@ -1804,14 +1685,14 @@
       return x.itemId === itemId && x.size === sz && x.sugar === sugar && x.ice === ice && xTop === topSig && (x.note || '') === note;
     });
     if (existing) {
-      existing.qty += 1;
+      existing.qty += opts.qty || 1;
     } else {
       uiState.qrCart.push({
         itemId: item.id,
         name: item.name,
         size: sz,
         price: price,
-        qty: 1,
+        qty: opts.qty || 1,
         sugar: sugar,
         ice: ice,
         toppings: toppings,
@@ -1823,117 +1704,33 @@
   };
 
   window.openQrCustomizeModal = function (itemId) {
-    const st = window.FnBDB.getState();
-    const item = st.menuItems.find(function (m) { return m.id === itemId; });
-    if (!item) return;
-
-    const topHtml = st.modifiers.toppings.map(function (tp) {
-      return (
-        '<label style="display:flex; align-items:center; gap:6px; padding:6px 10px; border-radius:8px; background:var(--bg-surface-2); border:1px solid var(--border-subtle); font-size:12px; cursor:pointer;">' +
-          '<input type="checkbox" class="qr-custom-topping-cb" value="' + escapeHtml(tp.id) + '" />' +
-          '<span>' + escapeHtml(tp.name) + ' (+' + formatVND(tp.price) + ')</span>' +
-        '</label>'
-      );
-    }).join('');
-
-    openDynamicModal(
-      '⚙️ TÙY CHỈNH MÓN QR ORDER: ' + item.name.toUpperCase(),
-      '<div style="display:flex; flex-direction:column; gap:12px;">' +
-        '<div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">' +
-          '<div><label style="font-size:11px; font-weight:700;">Chọn Size:</label>' +
-            '<select id="qrCustSize" class="search-input" style="padding:0 10px; margin-top:4px;">' +
-              '<option value="S">Size S (' + formatVND(item.prices.S) + ')</option>' +
-              '<option value="M" selected>Size M (' + formatVND(item.prices.M) + ')</option>' +
-              '<option value="L">Size L (' + formatVND(item.prices.L) + ')</option>' +
-            '</select></div>' +
-          '<div><label style="font-size:11px; font-weight:700;">Mức Đường:</label>' +
-            '<select id="qrCustSugar" class="search-input" style="padding:0 10px; margin-top:4px;">' +
-              '<option value="100">100% Đường</option><option value="70" selected>70% Đường</option><option value="50">50% Đường</option><option value="30">30% Đường</option><option value="0">0% Không đường</option>' +
-            '</select></div>' +
-          '<div><label style="font-size:11px; font-weight:700;">Mức Đá:</label>' +
-            '<select id="qrCustIce" class="search-input" style="padding:0 10px; margin-top:4px;">' +
-              '<option value="NORMAL" selected>Đá bình thường</option><option value="LESS">Ít đá</option><option value="SEPARATE">Đá riêng</option><option value="NONE">Không đá</option>' +
-            '</select></div>' +
-        '</div>' +
-        '<div><label style="font-size:11px; font-weight:700; display:block; margin-bottom:6px;">Thêm Topping:</label>' +
-          '<div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">' + topHtml + '</div>' +
-        '</div>' +
-        '<div><label style="font-size:11px; font-weight:700;">Ghi chú cho quầy Bar:</label>' +
-          '<input type="text" id="qrCustNote" class="search-input" style="padding:0 10px; margin-top:4px;" placeholder="VD: Ít sữa đặc, nhiều hạt sen..." />' +
-        '</div>' +
-      '</div>',
-      '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Hủy</button>' +
-      '<button type="button" class="btn-touch btn-primary" onclick="window.confirmQrCustomItem(\'' + escapeHtml(item.id) + '\')">✓ Thêm Vào Giỏ QR</button>'
-    );
+    showItemEditor(itemId, { customer: true });
   };
 
-  window.confirmQrCustomItem = function (itemId) {
-    const st = window.FnBDB.getState();
-    const sz = $('qrCustSize') ? $('qrCustSize').value : 'M';
-    const sugar = $('qrCustSugar') ? $('qrCustSugar').value : '70';
-    const ice = $('qrCustIce') ? $('qrCustIce').value : 'NORMAL';
-    const note = $('qrCustNote') ? $('qrCustNote').value.trim() : '';
-    const toppings = [];
-    document.querySelectorAll('.qr-custom-topping-cb:checked').forEach(function (cb) {
-      const tDef = st.modifiers.toppings.find(function (t) { return t.id === cb.value; });
-      if (tDef) toppings.push({ id: tDef.id, name: tDef.name, price: tDef.price });
-    });
+  window.editQrItem = function (idx) {
+    const line = uiState.qrCart[idx];
+    if (!line) return;
     window.closeModal('dynamicActionModal');
-    window.addQrMobileItem(itemId, sz, { sugar: sugar, ice: ice, toppings: toppings, note: note });
+    showItemEditor(line.itemId, { customer: true, line, qrIndex: idx });
   };
 
   window.openQrCartReviewModal = function () {
-    const qrSummary = window.FnBDB.computeCartSummary({
-      channel: 'DINE_IN',
-      customerId: uiState.qrMember ? uiState.qrMember.id : null,
-      items: uiState.qrCart
-    });
-    if (!uiState.qrCart.length) {
-      showToast('Giỏ hàng QR đang trống', 'Vui lòng chạm chọn món trước khi xem giỏ.', 'info');
-      return;
-    }
-
-    const rows = qrSummary.cart.items.map(function (ci, i) {
-      const tops = (ci.toppings || []).map(function (t) { return '+' + t.name; }).join(', ');
-      return (
-        '<div style="display:flex; justify-content:space-between; align-items:center; padding:10px; border-radius:8px; background:var(--bg-surface-2); border:1px solid var(--border-subtle); gap:10px;">' +
-          '<div style="flex:1;">' +
-            '<div style="font-weight:800; font-size:13px;">' + (i + 1) + '. ' + escapeHtml(ci.name) + ' (Size ' + escapeHtml(ci.size) + ')</div>' +
-            '<div style="font-size:11px; color:var(--text-secondary);">' + ci.sugar + '% Đường • ' + escapeHtml(ci.ice) + (tops ? ' • ' + escapeHtml(tops) : '') + (ci.note ? ' • "' + escapeHtml(ci.note) + '"' : '') + '</div>' +
-          '</div>' +
-          '<div style="display:flex; align-items:center; gap:6px;">' +
-            '<button type="button" class="qty-touch-btn" onclick="window.adjustQrCartItem(' + i + ', -1)">−</button>' +
-            '<span class="qty-num">' + ci.qty + '</span>' +
-            '<button type="button" class="qty-touch-btn" onclick="window.adjustQrCartItem(' + i + ', 1)">+</button>' +
-            '<span class="mono" style="font-weight:800; min-width:78px; text-align:right;">' + formatVND(ci.lineTotal) + '</span>' +
-            '<button type="button" class="qty-touch-btn" style="color:var(--status-danger);" onclick="window.removeQrCartItem(' + i + ')">✕</button>' +
-          '</div>' +
-        '</div>'
-      );
-    }).join('');
-
+    const summary = qrSummary();
+    if (!summary.totalQty) return;
+    const rows = summary.cart.items.map((item, i) => `
+      <div class="basket-line">
+        <div><strong>${item.qty} × ${escapeHtml(item.name)}</strong><small>${escapeHtml(itemModifiers(item))}</small></div>
+        <div><strong>${formatVND(item.lineTotal)}</strong>
+          <button type="button" class="util-btn" onclick="window.editQrItem(${i})">Sửa</button>
+          <button type="button" class="util-btn" onclick="window.removeQrCartItem(${i})">Xóa</button></div>
+      </div>`).join('');
     openDynamicModal(
-      '🛒 CHI TIẾT GIỎ HÀNG QR ORDER (' + escapeHtml(uiState.qrTableName) + ')',
-      '<div style="display:flex; flex-direction:column; gap:10px;">' +
-        rows +
-        '<div style="padding:12px; border-radius:8px; background:var(--bg-surface-3); display:flex; flex-direction:column; gap:4px; font-size:13px;">' +
-          '<div style="display:flex; justify-content:space-between;"><span>Tạm tính:</span><strong class="mono">' + formatVND(qrSummary.subtotal) + '</strong></div>' +
-          '<div style="display:flex; justify-content:space-between;"><span>Ưu đãi thành viên VIP:</span><strong class="mono" style="color:var(--status-success);">-' + formatVND(qrSummary.totalDiscount) + '</strong></div>' +
-          '<div style="display:flex; justify-content:space-between; font-size:16px; font-weight:800; border-top:1px solid var(--border-subtle); padding-top:6px;"><span>TỔNG THANH TOÁN:</span><span class="mono" style="color:var(--brand-accent);">' + formatVND(qrSummary.grandTotalPayable) + '</span></div>' +
-        '</div>' +
-      '</div>',
-      '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Đóng</button>' +
-      '<button type="button" class="btn-touch btn-primary" onclick="window.closeModal(\'dynamicActionModal\'); window.submitCustomerQrOrder()">🚀 Gửi Đơn &amp; Thanh Toán Ngay</button>'
+      'Đơn của bạn · ' + uiState.qrTableName,
+      rows + `<div class="customer-total"><span>Tổng cộng</span><strong>${formatVND(summary.grandTotalPayable)}</strong></div>
+        <p class="customer-order-status">Đặt món thử nghiệm. Hệ thống ghi đơn vào quầy pha chế trên trình duyệt này.</p>`,
+      `<button type="button" class="btn-touch btn-outline" onclick="window.closeModal('dynamicActionModal')">Chọn thêm</button>` +
+      '<button type="button" class="btn-touch btn-primary" onclick="window.submitCustomerQrOrder()">Gửi đơn thử nghiệm</button>'
     );
-  };
-
-  window.adjustQrCartItem = function (idx, delta) {
-    if (!uiState.qrCart[idx]) return;
-    uiState.qrCart[idx].qty += delta;
-    if (uiState.qrCart[idx].qty <= 0) uiState.qrCart.splice(idx, 1);
-    renderCustomerView();
-    if (uiState.qrCart.length) window.openQrCartReviewModal();
-    else window.closeModal('dynamicActionModal');
   };
 
   window.removeQrCartItem = function (idx) {
@@ -1943,69 +1740,45 @@
     else window.closeModal('dynamicActionModal');
   };
 
-  window.submitCustomerQrOrder = function () {
-    if (!uiState.qrCart.length) {
-      showToast('Giỏ hàng QR đang trống', 'Vui lòng chọn món trên điện thoại trước khi gửi đơn.', 'warning');
-      return;
+  window.submitCustomerQrOrder = async function () {
+    if (!uiState.qrCart.length || uiState.qrSubmitting) return;
+    uiState.qrSubmitting = true;
+    try {
+      const completed = window.FnBDB.checkoutCustomOrder({
+        channel: 'DINE_IN',
+        tableName: uiState.qrTableName,
+        customerId: uiState.qrMember?.id,
+        customerName: uiState.qrMember?.name || 'Khách tại bàn',
+        items: uiState.qrCart
+      }, { paymentMethod: 'VIETQR', source: 'QR tại bàn · thử nghiệm', skipTableUpdate: true });
+      if (!await confirmStoredOrder(completed)) return;
+      uiState.lastQrOrder = completed;
+      uiState.qrCart = [];
+      $('qrOrderStatus').textContent = 'Đã gửi đơn ' + completed.orderNumber + ' đến quầy pha chế.';
+      window.closeModal('dynamicActionModal');
+      renderCustomerView();
+    } finally {
+      uiState.qrSubmitting = false;
     }
-
-    // Auto-check member if phone input matches and not yet looked up
-    if (!uiState.qrMember && $('qrCustomerPhoneInput')) {
-      const p = $('qrCustomerPhoneInput').value.trim();
-      const st = window.FnBDB.getState();
-      const autoFound = (st.loyaltyMembers || []).find(function (m) { return p && m.phone === p; });
-      if (autoFound) uiState.qrMember = autoFound;
-    }
-
-    // CRITICAL FIX (CRIT-07): Use independent checkoutCustomOrder(), NEVER call clearCart() or mutate cashier's activeCart!
-    const completed = window.FnBDB.checkoutCustomOrder({
-      channel: 'DINE_IN',
-      tableName: 'QR Order • ' + uiState.qrTableName,
-      customerId: uiState.qrMember ? uiState.qrMember.id : null,
-      customerName: uiState.qrMember ? uiState.qrMember.name : 'Khách QR tại bàn',
-      customerPhone: uiState.qrMember ? uiState.qrMember.phone : '',
-      items: JSON.parse(JSON.stringify(uiState.qrCart))
-    }, {
-      paymentMethod: 'VIETQR',
-      source: 'Khách Quét QR (' + uiState.qrTableName + ')',
-      skipTableUpdate: true
-    });
-
-    if (!completed) return;
-    uiState.qrCart = [];
-    if ($('cfdLiveOrderStatus')) {
-      $('cfdLiveOrderStatus').textContent = 'Đơn QR ' + completed.orderNumber + ' (' + formatVND(completed.total) + ') đã chuyển xuống Quầy Bar!';
-    }
-    renderAll();
-    showToast(
-      'Đã gửi đơn QR Order ' + completed.orderNumber + ' xuống Quầy Bar (KDS)!',
-      'Thanh toán VietQR ' + formatVND(completed.total) + ' thành công, trừ kho BOM & hoàn toàn không ảnh hưởng đến giỏ hàng POS thu ngân tại quầy!',
-      'success'
-    );
   };
 
-  window.submitVatInvoiceRequest = function () {
-    const st = window.FnBDB.getState();
-    const taxCode = $('vatTaxCodeInput') ? $('vatTaxCodeInput').value.trim() : '';
-    const company = $('vatCompanyNameInput') ? $('vatCompanyNameInput').value.trim() : '';
-    if (!taxCode || !company) {
-      showToast('Thiếu thông tin xuất hóa đơn VAT', 'Vui lòng nhập đầy đủ Mã số thuế và Tên công ty.', 'warning');
+  window.submitVatInvoiceRequest = async function () {
+    const order = uiState.lastQrOrder;
+    const taxCode = $('vatTaxCodeInput').value.trim();
+    const company = $('vatCompanyNameInput').value.trim();
+    const email = $('vatEmailInput').value.trim();
+    if (!order || !taxCode || !company || !email || !$('vatEmailInput').checkValidity()) {
+      showToast('Cần thông tin hóa đơn', 'Gửi đơn trước và nhập mã số thuế, tên đơn vị và email hợp lệ.', 'warning');
       return;
     }
-    const latestOrder = (st.completedOrders && st.completedOrders[0]) ? st.completedOrders[0] : null;
-    const inv = window.FnBDB.issueVatInvoice({
-      taxCode: taxCode,
-      buyerCompany: company,
-      orderId: latestOrder ? latestOrder.id : 'ORD-2411-088',
-      totalPayment: latestOrder ? latestOrder.total : 143100
-    });
+    const request = window.FnBDB.requestVatInvoice({ taxCode, buyerCompany: company, email, orderId: order.id });
+    if (!request) {
+      showToast('Đơn không còn trong dữ liệu thiết bị', 'Kiểm tra lại đơn trước khi yêu cầu hóa đơn.', 'warning');
+      return;
+    }
+    try { await window.FnBSQL.flush(); } catch { return; }
     window.closeModal('vatInvoiceModal');
-    showToast(
-      'Đã phát hành Hóa đơn Điện tử GTGT!',
-      'Số HĐ: ' + inv.invoiceNo + ' (' + formatVND(inv.totalPayment) + ' — ' + inv.status + ') đã lưu vào Audit Logs.',
-      'success'
-    );
-    renderAll();
+    showToast('Đã ghi yêu cầu hóa đơn thử nghiệm', 'Đơn ' + order.orderNumber, 'success');
   };
 
   // ============================================================================
@@ -2016,82 +1789,24 @@
     renderMarketPriceAndBomPanel();
     renderInventoryAvtPanel();
     renderPayrollPanel();
-    renderPnlStatement();
+    window.renderPnlStatement();
+    renderSalesLedger();
   }
 
   function renderManagerDashboard() {
-    const pnl = window.FnBDB.calculatePnLReport({ costMode: 'MARKET' });
-    const m = pnl.metrics;
-    const p = pnl.percentages;
-
-    if ($('kpiNetRevenue')) $('kpiNetRevenue').textContent = formatVND(m.netRevenue);
-    if ($('kpiCogsPercent')) $('kpiCogsPercent').textContent = p.totalCogsPct + '%';
-    if ($('kpiTheoreticalCogs')) $('kpiTheoreticalCogs').textContent = p.theoreticalBomCogsPct + '%';
-    if ($('kpiVarianceCogs')) $('kpiVarianceCogs').textContent = p.wasteAndVariancePct + '%';
-    if ($('kpiPrimeCostPercent')) $('kpiPrimeCostPercent').textContent = p.primeCostPct + '%';
-    if ($('kpiNetProfit')) $('kpiNetProfit').textContent = formatVND(m.netProfit);
-    if ($('kpiNetMarginPercent')) $('kpiNetMarginPercent').textContent = p.netProfitPct + '%';
-
-    // Channel Mix Table (Dynamic reflection of sessionOrders by channel!)
-    const chBody = $('mgrChannelMixBody');
-    if (chBody) {
-      const st = window.FnBDB.getState();
-      const sessionOrders = (st.completedOrders || []).filter(function (o) { return o.isSessionOrder === true; });
-      const baseNet = st.financialBaseline.historicalGrossRevenue - st.financialBaseline.historicalDiscountVoucher;
-
-      const sumByCh = { DINE_IN: 0, TAKEAWAY: 0, GRABFOOD: 0, SHOPEEFOOD: 0 };
-      const cntByCh = { DINE_IN: 0, TAKEAWAY: 0, GRABFOOD: 0, SHOPEEFOOD: 0 };
-      sessionOrders.forEach(function (o) {
-        const k = sumByCh[o.channel] !== undefined ? o.channel : 'DINE_IN';
-        sumByCh[k] += (o.netBeforeTax || o.total || 0);
-        cntByCh[k] += 1;
-      });
-
-      const dineGross = Math.round(baseNet * 0.44) + sumByCh.DINE_IN;
-      const takeGross = Math.round(baseNet * 0.24) + sumByCh.TAKEAWAY;
-      const grabGross = Math.round(baseNet * 0.20) + sumByCh.GRABFOOD;
-      const shopeeGross = Math.round(baseNet * 0.12) + sumByCh.SHOPEEFOOD;
-
-      const channels = [
-        { name: '🍽️ Tại quán (Dine-in & QR Table)', orders: 3120 + cntByCh.DINE_IN, gross: dineGross, fee: Math.round(dineGross * 0.004) },
-        { name: '🛍️ Mang đi (Takeaway tại quầy)', orders: 1690 + cntByCh.TAKEAWAY, gross: takeGross, fee: Math.round(takeGross * 0.004) },
-        { name: '🛵 GrabFood (Chiết khấu sàn 22%)', orders: 1380 + cntByCh.GRABFOOD, gross: grabGross, fee: m.sellingExpenses.grabCommission },
-        { name: '🧡 ShopeeFood (Chiết khấu sàn 20%)', orders: 840 + cntByCh.SHOPEEFOOD, gross: shopeeGross, fee: m.sellingExpenses.shopeeCommission }
-      ];
-      chBody.innerHTML = channels.map(function (c) {
-        return (
-          '<tr>' +
-            '<td style="font-weight:700;">' + c.name + '</td>' +
-            '<td class="mono">' + c.orders.toLocaleString('vi-VN') + ' đơn</td>' +
-            '<td class="mono">' + formatVND(c.gross) + '</td>' +
-            '<td class="mono" style="color:var(--status-warning);">-' + formatVND(c.fee) + '</td>' +
-            '<td class="mono" style="font-weight:800; color:var(--status-success);">' + formatVND(c.gross - c.fee) + '</td>' +
-          '</tr>'
-        );
-      }).join('');
-    }
-
-    // Top Selling Products Margin Comparison (Accounting WAC vs Market Price)
-    const topBody = $('mgrTopProductsMarginBody');
-    if (topBody) {
-      const enriched = window.FnBDB.getMenuWithDynamicCosting('M', 'TAKEAWAY')
-        .slice()
-        .sort(function (a, b) { return (b.soldCountToday || 0) - (a.soldCountToday || 0); })
-        .slice(0, 7);
-
-      topBody.innerHTML = enriched.map(function (item) {
-        const diff = item.marketCost - item.accountingCost;
-        return (
-          '<tr>' +
-            '<td><strong>' + escapeHtml(item.name) + '</strong> <span style="font-size:11px; color:var(--text-muted);">(' + item.soldCountToday + ' ly/ngày)</span></td>' +
-            '<td class="mono">' + formatVND(item.activeSellPrice) + '</td>' +
-            '<td class="mono">' + formatVND(item.accountingCost) + ' (' + item.accountingCogsPct + '%)</td>' +
-            '<td class="mono" style="font-weight:700; color:var(--brand-accent);">' + formatVND(item.marketCost) + ' <span style="font-size:11px; color:var(--status-danger);">(+' + formatVND(diff) + ')</span></td>' +
-            '<td><span class="status-pill ' + (item.marketGrossMarginPct >= 70 ? 'success' : 'warning') + '">' + item.marketGrossMarginPct + '% lãi gộp</span></td>' +
-          '</tr>'
-        );
-      }).join('');
-    }
+    const { totals, orders } = window.FnBSQL.report();
+    $('dashboardSales').innerHTML = [
+      ['Tổng thu', formatVND(totals.total)],
+      ['Đơn đã ghi nhận', totals.orders],
+      ['Món đã bán', totals.items],
+      ['Giá vốn WAC', formatVND(totals.accounting_cogs)]
+    ].map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join('');
+    $('mgrChannelMixBody').innerHTML = window.FnBDB.getState().modifiers.channels.map(channel => {
+      const sales = orders.filter(order => order.channel === channel.code);
+      return `<tr><td>${escapeHtml(channel.label.split(' (')[0])}</td><td>${sales.length}</td>
+        <td>${formatVND(sales.reduce((sum, order) => sum + order.total, 0))}</td>
+        <td>${formatVND(sales.reduce((sum, order) => sum + order.channel_fee, 0))}</td></tr>`;
+    }).join('');
   }
 
   function renderMarketPriceAndBomPanel() {
@@ -2108,17 +1823,14 @@
             '<td class="mono" style="font-weight:700;">' + escapeHtml(raw.sku) + '</td>' +
             '<td>' +
               '<div style="font-weight:700;">' + escapeHtml(raw.name) + '</div>' +
-              '<div style="font-size:11px; color:var(--text-muted);">NCC: ' + escapeHtml(raw.supplierName) + ' • Cập nhật: ' + escapeHtml(raw.lastUpdated) + '</div>' +
+              '<div style="font-size:11px; color:var(--text-muted);">' + (raw.quoteDate ? 'Cập nhật ' + escapeHtml(raw.lastUpdated) : 'Giá tham chiếu mẫu') + '</div>' +
             '</td>' +
             '<td><span class="status-pill info">1 ' + escapeHtml(raw.stockUnit) + ' = ' + raw.conversionToRecipe + ' ' + escapeHtml(raw.recipeUnit) + ' (Yield ' + raw.yieldPct + '%)</span></td>' +
             '<td style="font-size:12px;">' + escapeHtml(raw.marketSource) + '</td>' +
             '<td class="mono" style="font-weight:700;">' + formatVND(raw.movingWeightedAvgCost) + ' / ' + escapeHtml(raw.stockUnit) + '</td>' +
             '<td>' +
-              '<div style="display:flex; align-items:center; gap:6px;">' +
-                '<input type="number" min="1" step="500" class="market-price-input mono" style="width:125px; font-weight:800;" value="' + raw.currentMarketPrice + '" ' +
-                  'onchange="window.onInlineMarketPriceChange(\'' + escapeHtml(raw.id) + '\', this.value, this)" />' +
-                '<span style="font-size:11px; color:var(--text-muted);">đ/' + escapeHtml(raw.stockUnit) + '</span>' +
-              '</div>' +
+              '<div class="market-quote-cell"><strong>' + formatVND(raw.currentMarketPrice) + '/' + escapeHtml(raw.stockUnit) + '</strong>' +
+              '<button type="button" class="util-btn" onclick="window.openMarketQuote(\'' + raw.id + '\')">Báo giá</button></div>' +
             '</td>' +
             '<td>' +
               '<span class="status-pill ' + badgeCls + '">' +
@@ -2141,34 +1853,49 @@
     window.renderBomRecipeBreakdown();
   }
 
-  window.onInlineMarketPriceChange = function (rawId, newPriceVal, inputEl) {
-    const parsed = parsePositiveNumberStrict(newPriceVal, false);
-    if (parsed === null) {
-      showToast('Giá thị trường không hợp lệ!', 'Không được để trống, nhập chữ hoặc số <= 0đ. Hệ thống đã khôi phục giá cũ.', 'danger');
-      renderMarketPriceAndBomPanel();
-      return;
-    }
-    requireManagerPinOrExecute('PERM_EDIT_MARKET_PRICE', 'Cập nhật Giá thị trường nguyên vật liệu đầu vào', function () {
-      const updated = window.FnBDB.updateRawMaterialMarketPrice(rawId, parsed, null, 'Quản lý cập nhật trực tiếp trên Bảng Giá Thị Trường');
-      if (updated) {
-        showToast(
-          'Đã cập nhật Giá thị trường & Tính lại P&L!',
-          updated.name + ' -> Giá thị trường mới: ' + formatVND(updated.currentMarketPrice) + '/' + updated.stockUnit + '. Toàn bộ giá vốn BOM & Báo cáo P&L đã cập nhật tức thì!',
-          'success'
-        );
-      }
+  window.openMarketQuote = function (rawId) {
+    requireManagerPinOrExecute('PERM_EDIT_MARKET_PRICE', 'Ghi nhận báo giá nguyên liệu', function () {
+      const materials = window.FnBDB.getState().rawMaterials;
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+      openDynamicModal('Nhập báo giá',
+        `<form id="marketQuoteForm" class="quote-form">
+          <label>Nguyên liệu<select id="quoteIngredient" name="ingredient" onchange="window.renderQuoteHistory()">
+            ${materials.map(raw => `<option value="${raw.id}"${raw.id === rawId ? ' selected' : ''}>${escapeHtml(raw.name)}</option>`).join('')}
+          </select></label>
+          <label id="quotePriceLabel" for="quotePrice">Đơn giá</label>
+          <input id="quotePrice" name="price" type="number" min="1" step="1" required />
+          <label>Ngày báo giá<input name="quotedOn" type="date" value="${today}" max="${today}" required /></label>
+          <label>Nguồn báo giá<input name="source" maxlength="250" placeholder="Tên nhà cung cấp, số báo giá hoặc URL" required /></label>
+          <div id="quoteHistory"></div>
+        </form>`,
+        `<button type="button" class="btn-touch btn-outline" onclick="window.closeModal('dynamicActionModal')">Hủy</button>
+         <button type="submit" class="btn-touch btn-primary" form="marketQuoteForm">Lưu báo giá</button>`);
+      window.renderQuoteHistory();
+      $('marketQuoteForm').onsubmit = async function (event) {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const data = new FormData(form);
+        const updated = window.FnBDB.updateRawMaterialMarketPrice(data.get('ingredient'), Number(data.get('price')), data.get('source'), data.get('quotedOn'));
+        if (!updated) {
+          showToast('Báo giá chưa hợp lệ', 'Kiểm tra nguồn, ngày và đơn giá nguyên VND.', 'warning');
+          return;
+        }
+        try { await window.FnBSQL.flush(); } catch { return; }
+        form.elements.price.value = '';
+        form.elements.source.value = '';
+        window.renderQuoteHistory();
+        showToast('Đã lưu báo giá', updated.name, 'success');
+      };
     }, 'MANAGER');
   };
 
-  window.syncLiveCommodityMarketPrices = function () {
-    requireManagerPinOrExecute('PERM_EDIT_MARKET_PRICE', 'Đồng bộ Giá thị trường nông sản & B2B toàn hệ thống', function () {
-      const changed = window.FnBDB.syncLiveCommodityMarketPrices();
-      showToast(
-        'Đã đồng bộ Giá Thị Trường Mới Nhất Hôm Nay!',
-        'Đã lấy giá từ Sàn Nông sản Tây Nguyên & B2B Kamereo cho ' + changed.length + ' nguyên vật liệu. Báo cáo P&L & Biên lợi nhuận từng món đã được tính lại!',
-        'warning'
-      );
-    }, 'MANAGER');
+  window.renderQuoteHistory = function () {
+    const id = $('quoteIngredient').value;
+    const material = window.FnBDB.getState().rawMaterials.find(raw => raw.id === id);
+    $('quotePriceLabel').textContent = 'Đơn giá (VND/' + material.stockUnit + ')';
+    $('quoteHistory').innerHTML = '<h4>Lịch sử báo giá</h4>' +
+      (window.FnBSQL.quotes(id).map(quote => `<div class="quote-entry"><span>${escapeHtml(quote.quoted_on + ' · ' + quote.source)}</span>
+         <strong>${formatVND(quote.price)}</strong></div>`).join('') || '<p>Chưa có báo giá đã nhập.</p>');
   };
 
   // Fixed MED-05 / BUG-12: Interactive Modal for PO Goods Receipt
@@ -2186,14 +1913,11 @@
             '<select id="poRawSelect" class="search-input" style="padding:0 10px; margin-top:4px;" onchange="window.onPoRawSelectChange()">' + opts + '</select></div>' +
           '<div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">' +
             '<div><label style="font-size:12px; font-weight:700;">Số lượng nhập (ĐVT kho):</label>' +
-              '<input type="number" min="0.1" step="1" id="poQtyInput" class="search-input mono" style="padding:0 10px; margin-top:4px;" value="40" /></div>' +
+              '<input type="number" min="0.000001" step="0.000001" id="poQtyInput" class="search-input mono" style="padding:0 10px; margin-top:4px;" placeholder="Số lượng" /></div>' +
             '<div><label style="font-size:12px; font-weight:700;">Đơn giá nhập trên Hóa đơn PO (VNĐ):</label>' +
-              '<input type="number" min="1" step="500" id="poUnitPriceInput" class="search-input mono" style="padding:0 10px; margin-top:4px;" value="' + st.rawMaterials[0].currentMarketPrice + '" /></div>' +
+              '<input type="number" min="1" step="1" id="poUnitPriceInput" class="search-input mono" style="padding:0 10px; margin-top:4px;" placeholder="Đơn giá theo phiếu" /></div>' +
           '</div>' +
-          '<label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">' +
-            '<input type="checkbox" id="poUpdateMarketCb" checked />' +
-            '<span>Đồng bộ đơn giá hóa đơn PO này sang Giá Thị Trường tham chiếu mới nhất</span>' +
-          '</label>' +
+          '<label>Mã phiếu hoặc nhà cung cấp<input type="text" id="poReference" class="search-input" placeholder="Ví dụ: PO-102"></label>' +
         '</div>',
         '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Hủy</button>' +
         '<button type="button" class="btn-touch btn-primary" onclick="window.confirmCreatePoReceipt()">✓ Nhập Kho &amp; Tính Lại WAC</button>'
@@ -2206,17 +1930,16 @@
     const st = window.FnBDB.getState();
     const raw = st.rawMaterials.find(function (r) { return r.id === rawId; });
     if (raw && $('poUnitPriceInput')) {
-      $('poUnitPriceInput').value = raw.currentMarketPrice;
+      $('poUnitPriceInput').value = '';
     }
   };
 
-  window.confirmCreatePoReceipt = function () {
+  window.confirmCreatePoReceipt = async function () {
     const rawId = $('poRawSelect') ? $('poRawSelect').value : '';
     const qty = parsePositiveNumberStrict($('poQtyInput') ? $('poQtyInput').value : '', false);
     const price = parsePositiveNumberStrict($('poUnitPriceInput') ? $('poUnitPriceInput').value : '', false);
-    const syncMkt = $('poUpdateMarketCb') ? $('poUpdateMarketCb').checked : true;
 
-    if (qty === null || price === null) {
+    if (qty === null || !Number.isSafeInteger(price) || price <= 0) {
       showToast('Số lượng hoặc đơn giá PO không hợp lệ!', 'Vui lòng nhập số dương > 0.', 'danger');
       return;
     }
@@ -2228,16 +1951,17 @@
       rawId: rawId,
       qty: qty,
       unitPrice: price,
-      updateMarketBenchmark: syncMkt
+      reference: $('poReference').value.trim()
     });
-    window.closeModal('dynamicActionModal');
-    if (updated) {
-      showToast(
-        'Đã nhập kho PO mới & Tính lại Bình quân gia quyền (WAC)!',
-        'Nhập +' + qty + ' ' + updated.stockUnit + ' ' + updated.name + ' @ ' + formatVND(price) + ' -> Giá vốn WAC mới: ' + formatVND(updated.movingWeightedAvgCost) + ' (cũ: ' + formatVND(oldWac) + ').',
-        'success'
-      );
+    if (!updated) {
+      showToast('Phiếu nhập chưa hợp lệ', 'Kiểm tra số lượng và giá nhập.', 'warning');
+      return;
     }
+    try { await window.FnBSQL.flush(); } catch { return; }
+    window.closeModal('dynamicActionModal');
+    showToast('Đã lưu phiếu nhập kho',
+      updated.name + ' · ' + qty + ' ' + updated.stockUnit + ' · WAC ' + formatVND(updated.movingWeightedAvgCost) +
+      ' (trước đó ' + formatVND(oldWac) + ')', 'success');
   };
 
   window.renderBomRecipeBreakdown = function () {
@@ -2377,6 +2101,10 @@
       wasteQty: qty,
       reason: reason || 'Xuất hủy nguyên liệu cuối ca'
     });
+    if (!updated) {
+      showToast('Không thể xuất hủy', 'Số lượng vượt tồn kho hoặc không hợp lệ.', 'warning');
+      return;
+    }
     window.closeModal('dynamicActionModal');
     if (updated) {
       showToast('Đã ghi nhận Phiếu xuất hủy nguyên liệu!', 'Đã trừ ' + qty + ' ' + updated.stockUnit + ' ' + updated.name + ' vào Hao hụt định mức và cập nhật tức thì vào Báo cáo P&L.', 'warning');
@@ -2457,6 +2185,88 @@
     showToast('Đã cộng Thưởng nóng KPI Doanh số!', 'Đã cộng +' + formatVND(amount) + ' cho ' + target.name + ' -> Quỹ lương nhân sự & Báo cáo P&L đã tự động cập nhật.', 'success');
   };
 
+  function filteredLedger() {
+    const from = $('ledgerFrom').value;
+    const to = $('ledgerTo').value;
+    if (from && to && from > to) return null;
+    return window.FnBSQL.report(from, to, $('ledgerChannel').value);
+  }
+
+  function renderSalesLedger() {
+    const report = filteredLedger();
+    const body = $('ledgerBody');
+    if (!report) {
+      $('ledgerSummary').textContent = 'Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.';
+      body.innerHTML = '';
+      $('ledgerFeeStatus').textContent = '';
+      return;
+    }
+    const totals = report.totals;
+    const margin = totals.net_before_tax - totals.accounting_cogs - totals.channel_fee - totals.payment_fee;
+    $('ledgerSummary').innerHTML = [
+      ['Đơn đã ghi nhận', totals.orders],
+      ['Tổng thu', formatVND(totals.total)],
+      ['Doanh thu chưa VAT', formatVND(totals.net_before_tax)],
+      ['Giá vốn WAC', formatVND(totals.accounting_cogs)],
+      ['Phí kênh và thanh toán đã ghi', formatVND(totals.channel_fee + totals.payment_fee)],
+      ['Còn lại sau giá vốn và phí đã ghi', formatVND(margin)]
+    ].map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join('');
+    if (totals.orders_with_unknown_fees) {
+      $('ledgerFeeStatus').textContent = totals.orders_with_unknown_fees + ' đơn chuyển từ bản cũ chưa có dữ liệu phí.';
+    } else {
+      $('ledgerFeeStatus').textContent = '';
+    }
+    body.innerHTML = report.orders.map(order => `
+      <tr><td>${escapeHtml(order.order_number)}</td><td>${escapeHtml(order.created_at)}</td>
+      <td>${escapeHtml(order.service_location)}</td><td>${formatVND(order.discount)}</td>
+      <td>${formatVND(order.vat_amount)}</td><td>${formatVND(order.total)}</td><td>${formatVND(order.accounting_cogs)}</td></tr>`
+    ).join('') || '<tr><td colspan="7">Chưa có đơn trong khoảng đã chọn.</td></tr>';
+  }
+
+  function downloadFile(content, type, filename) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+  }
+
+  window.exportSalesCsv = async function () {
+    try { await window.FnBSQL.flush(); } catch { return; }
+    const report = filteredLedger();
+    if (!report) return;
+    const headers = ['Đơn', 'Thời gian', 'Kênh', 'Vị trí', 'Thanh toán', 'Tạm tính', 'Giảm giá',
+      'Doanh thu trước VAT', 'VAT', 'Tổng thu', 'Giá vốn WAC', 'Giá vốn tham chiếu', 'Phí kênh', 'Phí thanh toán'];
+    const rows = report.orders.map(o => [o.order_number, o.created_at, o.channel, o.service_location,
+      o.payment_method, o.subtotal, o.discount, o.net_before_tax, o.vat_amount,
+      o.total, o.accounting_cogs, o.market_cogs, o.channel_fee, o.payment_fee]);
+    const csvCell = value => {
+      const cell = String(value ?? '');
+      return '"' + (typeof value === 'string' && /^[=+@-]/.test(cell.trimStart()) ? "'" : '') + cell.replaceAll('"', '""') + '"';
+    };
+    const csv = [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
+    downloadFile('﻿' + csv, 'text/csv;charset=utf-8', 'so-ban-hang.csv');
+  };
+
+  window.downloadSqlite = async function () {
+    try {
+      await window.FnBSQL.flush();
+      downloadFile(window.FnBSQL.export(), 'application/vnd.sqlite3', 'quay-ca-phe.sqlite');
+    } catch { /* The database status handler reports the write error. */ }
+  };
+
+  window.runSqlStress = function () {
+    const output = $('sqlTestResult');
+    try {
+      const result = window.FnBSQL.stressTest(Number($('sqlTestSize').value));
+      output.textContent = 'Đã đối soát ' + result.count.toLocaleString('vi-VN') + ' đơn trong ' +
+        result.milliseconds.toLocaleString('vi-VN') + ' ms. Tổng thu ' + formatVND(result.total) + ', chênh lệch 0 đ.';
+    } catch (error) {
+      output.textContent = error.message;
+    }
+  };
+
   window.renderPnlStatement = function () {
     const modeSelect = $('pnlCogsModeSelect');
     const mode = (modeSelect && modeSelect.value === 'WAC') ? 'ACCOUNTING' : 'MARKET';
@@ -2527,25 +2337,6 @@
       }).join('');
     }
 
-    // 4B. Multi-Branch Cloud-Edge Sync
-    const syncBody = $('branchSyncTableBody');
-    if (syncBody) {
-      syncBody.innerHTML = (st.branches || []).map(function (b) {
-        const isOnline = b.status === 'ONLINE';
-        return (
-          '<tr>' +
-            '<td class="mono" style="font-weight:700;">' + escapeHtml(b.code) + '</td>' +
-            '<td><strong>' + escapeHtml(b.name) + '</strong><div style="font-size:11px; color:var(--text-muted);">Engine: ' + escapeHtml(b.localDbType) + ' • Doanh thu ngày: ' + formatVND(b.dailyRevenue) + '</div></td>' +
-            '<td><span class="status-pill ' + (isOnline ? 'success' : 'warning') + '">' + (isOnline ? '🟢 ONLINE' : '🟡 OFFLINE (Đang lưu SQLite)') + '</span></td>' +
-            '<td class="mono">' + (isOnline ? (b.latencyMs + ' ms') : '--') + '</td>' +
-            '<td class="mono">' + (b.pendingOutbox > 0 ? ('<strong style="color:var(--status-warning);">' + b.pendingOutbox + ' gói tin chờ đẩy</strong>') : '0 (Đã đồng bộ 100%)') + '</td>' +
-            '<td style="font-size:12px;">' + escapeHtml(b.lastSync) + '</td>' +
-            '<td><button type="button" class="util-btn" onclick="window.forceCloudSyncAllBranches()">🔄 Sync Ngay</button></td>' +
-          '</tr>'
-        );
-      }).join('');
-    }
-
     // 4C. Immutable Audit Logs
     const auditBody = $('auditLogsTableBody');
     if (auditBody) {
@@ -2596,13 +2387,6 @@
       if (updated) {
         showToast('Đã cập nhật Ma trận Phân quyền RBAC!', 'Quyền [' + updated.name + '] cho vai trò ' + roleKey + ' đã được thay đổi và lưu vết Audit Log.', 'info');
       }
-    }, 'ADMIN');
-  };
-
-  window.forceCloudSyncAllBranches = function () {
-    requireManagerPinOrExecute('PERM_SYS_CONFIG', 'Đồng bộ Cloud-Edge toàn chuỗi', function () {
-      window.FnBDB.syncAllBranchesCloudEdge();
-      showToast('Đã đồng bộ Cloud-Edge toàn chuỗi!', 'Toàn bộ hàng đợi Outbox SQLite tại các chi nhánh đã đẩy lên Cloud SQL Server thành công (0 gói tin tồn đọng).', 'success');
     }, 'ADMIN');
   };
 
@@ -2667,8 +2451,10 @@
     }, 'ADMIN');
   };
 
-  window.resetAllPrototypeData = function () {
+  window.resetAllPrototypeData = async function () {
+    if (!window.confirm('Xóa đơn, báo giá và thay đổi đã lưu trên trình duyệt này để nạp lại dữ liệu mẫu?')) return;
     window.FnBDB.resetDemoData();
+    try { await window.FnBSQL.flush(); } catch { return; }
     showToast('Đã khôi phục Dữ liệu gốc Demo!', 'Toàn bộ Menu, Tồn kho, Giá thị trường và Báo cáo P&L đã trở về trạng thái chuẩn đã vá lỗi.', 'info');
   };
 
@@ -2846,7 +2632,6 @@
             uiState.searchQuery = '';
             searchInput.value = '';
             renderPosCategoriesAndMenu();
-            showToast('Đã thêm nhanh bằng phím Enter!', '+1 ' + match.name + ' (Size M)', 'success');
           }
         }
       });
@@ -2864,6 +2649,7 @@
     }
 
     window.addEventListener('keydown', function (ev) {
+      if ($('itemEditor').open) return;
       const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
       const isInputFocused = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
@@ -2898,7 +2684,7 @@
       }
       if (ev.key === 'F5') {
         ev.preventDefault();
-        window.syncLiveCommodityMarketPrices();
+        window.openMarketQuote();
         return;
       }
       if (ev.key === 'F6') {
@@ -2972,17 +2758,17 @@
   function renderAll() {
     if (!window.FnBDB) return;
     renderTopBar();
-    renderStaffView();
-    renderCustomerView();
-    renderManagerView();
-    renderAdminView();
+    if (uiState.activeRole === 'staff') renderStaffView();
+    if (uiState.activeRole === 'customer') renderCustomerView();
+    if (uiState.activeRole === 'manager') renderManagerView();
+    if (uiState.activeRole === 'admin') renderAdminView();
   }
 
   function startLiveTimers() {
     setInterval(function () {
       const clock = $('liveClockDisplay');
       if (clock) {
-        clock.textContent = new Date().toLocaleString('vi-VN');
+        clock.textContent = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
       }
       if (uiState.activeRole === 'staff' && uiState.activeStaffTab === 'kds') {
         renderKdsWorkspace();
@@ -2990,12 +2776,23 @@
     }, 1000);
   }
 
-  function initApp() {
-    if (!window.FnBDB) {
+  async function initApp() {
+    if (!window.FnBDB || !window.FnBSQL) {
+      $('startupStatus').textContent = 'Không tải được mã cơ sở dữ liệu. Vui lòng tải lại trang.';
       console.error('FnBDB is not loaded!');
       return;
     }
 
+    try {
+      await window.FnBDB.initialize(function (error) {
+        showToast('Không lưu được thay đổi', error.message, 'danger');
+      });
+      $('startupStatus').hidden = true;
+    } catch (error) {
+      $('startupStatus').textContent = 'Không mở được SQLite. Tải lại trang hoặc kiểm tra quyền lưu dữ liệu của trình duyệt.';
+      console.error(error);
+      return;
+    }
     try {
       const params = new URLSearchParams(window.location.search);
       const roleParam = params.get('role');
@@ -3003,7 +2800,14 @@
       if (roleParam && ['staff', 'customer', 'manager', 'admin'].includes(roleParam)) {
         uiState.activeRole = roleParam;
       }
+      if (roleParam === 'customer' && params.get('table')) {
+        const table = params.get('table');
+        if (Array.from($('qrTableSelector').options).some(option => option.value === table)) {
+          uiState.qrTableName = $('qrTableSelector').value = table;
+        }
+      }
       if (tabParam) {
+        if (uiState.activeRole === 'customer' && tabParam === 'counter') uiState.customerTab = 'counter';
         if (uiState.activeRole === 'staff' && ['pos', 'tables', 'kds', 'zreport'].includes(tabParam)) uiState.activeStaffTab = tabParam;
         if (uiState.activeRole === 'manager' && ['dashboard', 'market-bom', 'inventory', 'payroll', 'pnl'].includes(tabParam)) uiState.activeManagerTab = tabParam;
         if (uiState.activeRole === 'admin' && ['rbac', 'sync', 'audit', 'taxconfig'].includes(tabParam)) uiState.activeAdminTab = tabParam;
@@ -3017,6 +2821,16 @@
     });
 
     initKeyboardAndSearchEvents();
+    bindItemEditor();
+    $('ledgerFilters').addEventListener('change', renderSalesLedger);
+    window.addEventListener('fnb-sql-commit', function () {
+      if (uiState.activeRole === 'manager') {
+        renderManagerDashboard();
+        renderSalesLedger();
+      }
+    });
+    $('ledgerFilters').addEventListener('submit', event => event.preventDefault());
+    window.switchCustomerTab(uiState.customerTab);
     applyRoleUiSwitch(uiState.activeRole);
     if (uiState.activeRole === 'staff') window.switchStaffTab(uiState.activeStaffTab);
     if (uiState.activeRole === 'manager') activateManagerTabInternal(uiState.activeManagerTab);

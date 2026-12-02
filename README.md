@@ -1,46 +1,20 @@
-# Highlands / The Coffee House Enterprise F&B POS & ERP (Web Prototype)
+# Quầy Cà Phê
 
-Bản thử nghiệm tương tác trên Web (**Kế hoạch 1: Web Prototype / Interactive MVP**) cho hệ thống phần mềm quản lý chuỗi cửa hàng F&B (mô hình Highlands Coffee / The Coffee House), sẵn sàng triển khai trên **GitHub Pages** và làm chuẩn UX/UI + công thức nghiệp vụ cho **Kế hoạch 2: Hệ thống Production trên Visual Studio (.NET 9 + Microsoft SQL Server)**.
+Prototype bán hàng, đặt món tại bàn, pha chế và quản lý dành cho vòng kiểm thử trước khi làm ứng dụng. [Mở bản GitHub Pages](https://phmthnh.github.io/coffee-pos-prototype/).
 
----
+## Chạy và kiểm thử
 
-## 1. Tính Năng Nổi Bật & Hệ Sinh Thái 4 Vai Trò
+- Chạy ở máy phát triển với `python -m http.server 8765 --bind 127.0.0.1` rồi mở [bản cục bộ](http://127.0.0.1:8765/). Trang và WebAssembly được phục vụ qua HTTP.
+- **Bán hàng**. Chọn một món, đổi cỡ ly, đường, đá, topping hoặc ghi chú. Chọn hình thức cho cả đơn. Thử thanh toán và kiểm tra thông tin ở **Pha chế**. Bấm vào một dòng trong giỏ để sửa.
+- **Khách hàng**. Chọn **Đặt món**, chọn bàn, mở giỏ và gửi đơn thử nghiệm. **Đơn tại quầy** hiển thị giỏ POS. Dùng **Mở màn hình quầy** để kiểm tra đồng bộ ở tab thứ hai cùng trình duyệt.
+- **Quản lý → Báo cáo**. Lọc sổ bán hàng theo ngày và kênh hoặc tải CSV. Doanh thu, giá vốn theo BOM và phí được ghi tại thời điểm đặt đơn. Mô hình P&L nằm trong mục dự phóng với dữ liệu mẫu. Phí kênh, phí thanh toán và thuế sử dụng tham số của prototype.
+- **Quản lý → Giá & định lượng**. Nhập đơn giá VND theo đơn vị tồn kho, ngày và nguồn từ báo giá của nhà cung cấp. Báo giá mới nhất cập nhật giá tham chiếu. Nhập phiếu mua hàng để cập nhật giá WAC.
+- **Quản trị → Cơ sở dữ liệu**. Chạy đối soát 100, 1.000 hoặc 5.000 đơn mẫu trên SQLite riêng. Bài kiểm thử kiểm tra số bản ghi, tổng tiền, chi tiết món và tính toàn vẹn. Có thể tải file SQLite của dữ liệu phiên làm việc.
 
-1. **☕ 1. Nhân Viên Bán Hàng / Thu Ngân / Pha Chế (`POS & KDS`)**:
-   - **Thao tác kép (Hybrid Touch + Mouse/Keyboard)**: Vùng chạm cảm ứng lớn `>= 48x48px`, chọn nhanh Size `S/M/L`, `% Đường`, `% Đá`, `7 loại Topping`, Ghi chú món, Nút cảm ứng `⋮` & Click chuột phải Context Menu.
-   - **Hệ thống Phím tắt Toàn cục (`F1–F12`)**:
-     - `F1`: Focus tìm món & gõ mã tắt SKU (`psd`, `tsv`, `tdcs`, `ftx`, `bmq`) + `Enter` để thêm món tức thì.
-     - `F2`: Tra cứu khách hàng thành viên (CRM Loyalty).
-     - `F3`: Chuyển kênh bán (`Tại quán` / `Mang đi` / `GrabFood 22%` / `ShopeeFood 20%`).
-     - `F4`: Sơ đồ bàn & Gộp bàn.
-     - `F5`: Đồng bộ Giá thị trường nguyên liệu mới nhất.
-     - `F6`: Áp dụng Voucher khuyến mãi.
-     - `F7`: Tách Bill (theo món hoặc chia đều theo đầu người).
-     - `F8`: Lưu tạm đơn hàng & Khôi phục từ danh sách đơn lưu tạm.
-     - `F9` / `F10`: Thanh toán Tiền mặt / VietQR động, tự động trừ kho BOM & đẩy xuống KDS.
-     - `F11`: Mở két đựng tiền (cần PIN Quản lý).
-     - `F12`: Kết ca Z-Report & Kiểm đếm tiền mặt theo mệnh giá.
-   - **Màn hình KDS Quầy Bar**: Đếm giờ SLA (Xanh / Vàng / Đỏ), Gom món cùng loại (`Batch View`), In tem dán ly (`Ly X/N`), lưu thời gian pha chế thực tế khi bấm `Bump`.
+## Cơ sở dữ liệu
 
-2. **📱 2. Khách Hàng (`CFD & QR Order`)**:
-   - **Màn hình phụ tại quầy (CFD)**: Đồng bộ giỏ hàng thời gian thực từ máy POS (hỗ trợ mở 2 cửa sổ đồng bộ qua `BroadcastChannel`), hiển thị mã **VietQR động** & gợi ý Upsell nâng Size L.
-   - **QR Order tại bàn**: Đầy đủ **22 món** theo danh mục, tùy chỉnh `Size / % Đường / % Đá / Topping`, tra cứu điểm thành viên VIP, gửi đơn độc lập xuống KDS không ảnh hưởng giỏ POS thu ngân, và yêu cầu xuất Hóa đơn điện tử VAT.
+SQLite WebAssembly chạy trong trình duyệt và lưu bản nhị phân qua IndexedDB. Một lần ghi đơn gồm đơn hàng, chi tiết món, biến động tồn kho và trạng thái ứng dụng. Sổ bán hàng tổng hợp từ bảng `orders` và loại đơn mẫu. Giá dùng số nguyên VND, tồn kho dùng đơn vị phần triệu. Ngày báo cáo theo múi giờ Việt Nam.
 
-3. **📊 3. Người Quản Lý Cửa Hàng (`Kho / BOM / Giá Thị Trường / Lương / P&L`)**:
-   - **Định lượng BOM 3 tầng & Giá Thị trường Động (`Dynamic COGS`)**: Theo dõi và cập nhật trực tiếp giá thị trường nguyên liệu đầu vào, đối chiếu `Giá vốn Bình quân gia quyền (WAC)` vs. `Giá vốn Thị trường mới nhất`, cảnh báo trượt giá (`Price Creep Alert`).
-   - **Kho Nhập-Xuất-Tồn & Đối chiếu Hao hụt (`AvT Variance`)**: Tự động trừ kho 6 chữ số thập phân theo BOM, nhập kho PO tính lại WAC, ghi nhận xuất hủy & kiểm kê thực tế.
-   - **Bảng công & Tính lương tự động**: Lương cơ bản/giờ + Tăng ca OT + Phụ cấp + Thưởng KPI + BHXH DN (`21.5%`) & Khấu trừ NV (`10.5%`) -> Thực lĩnh.
-   - **Báo cáo Tài chính Lãi/Lỗ (`P&L Statement - 11 chỉ tiêu`)**: Bóc tách chuẩn Thuế GTGT đầu ra (`VAS 14`), giá vốn BOM + hao hụt kho, lương nhân sự, chi phí bán hàng theo kênh, chi phí cố định (mặt bằng, điện nước, khấu hao) và Thuế (GTGT khấu trừ + TNDN 20% hoặc Thuế khoán HKD 4.5%).
+Dữ liệu gắn với địa chỉ web và hồ sơ trình duyệt. Hai tab cùng địa chỉ và hồ sơ có thể đồng bộ. Đồng bộ giữa điện thoại và máy POS cần cơ sở dữ liệu dùng chung qua một API. Bản web mô phỏng thanh toán, kiểm soát vai trò và yêu cầu hóa đơn.
 
-4. **🛡️ 4. Quản Trị Hệ Thống (`System Admin`)**:
-   - **Ma trận phân quyền RBAC** (8 nhóm quyền kiểm soát + **Mã PIN Quản lý mặc định: `1234`**).
-   - **Giám sát đồng bộ đa chi nhánh (`Cloud-Edge Sync`)** & **Nhật ký hệ thống bất biến (`Audit Logs` Before/After JSON Diff)**.
-   - **Cấu hình Thuế suất (`8%` / `10%` / `4.5% HKD`) & Chi phí cố định OPEX**.
-
----
-
-## 2. Cấu Trúc Thư Mục & Cơ Sở Dữ Liệu SQL Server
-
-- `index.html`, `styles.css`, `db-seed.js`, `app.js`: Mã nguồn Web Prototype thuần (chạy trực tiếp trên trình duyệt / GitHub Pages, không cần build step).
-- `.nojekyll`: Cấu hình tắt Jekyll trên GitHub Pages.
-- [`database/fnb_sqlserver_schema_and_test.sql`](database/fnb_sqlserver_schema_and_test.sql): Kịch bản T-SQL chuẩn **Microsoft SQL Server** gồm 18 bảng dữ liệu, View `vw_MenuDynamicCosting`, các Stored Procedures (`sp_CreatePurchaseOrderReceipt`, `sp_CheckoutPosOrder`, `sp_CalculateRealtimePnLReport`) và 6 Test Suites kiểm chứng tự động.
+[Kịch bản Microsoft SQL Server](database/fnb_sqlserver_schema_and_test.sql) thuộc thiết kế cho chặng ứng dụng có backend. Trang web dùng SQLite.
