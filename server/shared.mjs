@@ -61,6 +61,14 @@ async function jsonBody(request) {
 export async function makeHandler(database, { staffKey, allowedOrigins }) {
   await database.batch(schema.map(sql => statement(sql)));
   const store = await createStore(database, staffKey);
+  await database.execute(statement(`CREATE TRIGGER IF NOT EXISTS reverse_member_credit AFTER INSERT ON cafe_refunds
+  BEGIN
+    UPDATE vip_members SET
+      points = MAX(0, points - (SELECT points FROM vip_credits WHERE order_id = NEW.order_id)),
+      total_spent = MAX(0, total_spent - (SELECT total FROM vip_credits WHERE order_id = NEW.order_id)),
+      updated_at = NEW.created_at
+      WHERE id = (SELECT member_id FROM vip_credits WHERE order_id = NEW.order_id);
+  END`));
   const readMember = async (column, id) => memberView((await database.execute(
     statement(column === 'phone' ? 'SELECT * FROM vip_members WHERE phone = ?' : 'SELECT * FROM vip_members WHERE id = ?', id)
   )).rows[0]);
@@ -95,7 +103,7 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
         return send(200, { display: row ? JSON.parse(row.document) : null });
       }
       const actor = await store.authenticate(request);
-      if (/^\/(?:auth|accounts|store|pickup)(?:\/|$)/.test(path)) {
+      if (/^\/(?:auth|accounts|store|pickup|catalog)(?:\/|$)/.test(path)) {
         const reply = await store.route(method, path, request, () => jsonBody(request), actor);
         return send(reply.status, reply.data);
       }
@@ -115,6 +123,9 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
         const tier = String(body.tier || '');
         if (!/^0[0-9]{9,10}$/.test(phone) || name.length < 2 || name.length > 100 || !Object.hasOwn(tiers, tier)) {
           return send(400, { error: 'Kiểm tra tên, số điện thoại và hạng thành viên.' });
+        }
+        if (actor.role === 'CASHIER' && (memberId || tier !== 'MEMBER')) {
+          return send(403, { error: 'Thu ngân có thể tạo hồ sơ hạng Thành viên. Cần quản lý để sửa hồ sơ hoặc đổi hạng.' });
         }
         const id = memberId || 'VIP-' + randomUUID();
         if (memberId && !await readMember('id', id)) return send(404, { error: 'Không tìm thấy hồ sơ.' });
@@ -139,15 +150,18 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
           || !Number.isSafeInteger(display.total) || display.total < 0 || display.total > 1000000000) {
           return send(400, { error: 'Nội dung hiển thị không hợp lệ.' });
         }
+        const details = await store.displayDetails(actor, display);
+        if (display.phase === 'PENDING' && display.method === 'VIETQR' && !details.bank) {
+          return send(409, { error: 'Chưa cấu hình tài khoản nhận tiền.' });
+        }
         const view = {
           method: display.method, phase: display.phase, total: display.total,
           orderNumber: String(display.orderNumber || '').slice(0, 16),
-          reference: String(display.reference || '').slice(0, 32),
-          bank: /^\d{6}$/.test(display.bank || '') ? display.bank : '',
-          account: /^\d{4,19}$/.test(display.account || '') ? display.account : '',
-          owner: String(display.owner || '').trim().slice(0, 80),
-          buzzerNumber: Number.isInteger(display.buzzerNumber) && display.buzzerNumber >= 1 && display.buzzerNumber <= 30 ? display.buzzerNumber : null,
+          reference: /^[A-Z0-9 ]{3,32}$/.test(display.reference || '') ? display.reference : '',
+
+          buzzerNumber: Number.isInteger(display.buzzerNumber) && display.buzzerNumber >= 1 && display.buzzerNumber <= 99 ? display.buzzerNumber : null,
           estimatedReadyAt: Number.isSafeInteger(display.estimatedReadyAt) ? display.estimatedReadyAt : null,
+          ...details,
           expiresAt: limit + (display.phase === 'PAID' ? 90000 : 300000)
         };
         await database.batch([

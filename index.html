@@ -6,7 +6,7 @@
   <title>Quầy Cà Phê · POS &amp; Quản lý</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="workspace.css?v=4" />
-  <link rel="stylesheet" href="operations.css?v=5" />
+  <link rel="stylesheet" href="operations.css?v=8" />
 </head>
 <body>
   <div class="app-shell">
@@ -145,7 +145,7 @@
             <aside class="pos-ticket-col" aria-label="Giỏ hàng & Thanh toán">
               <div class="ticket-header">
                 <div class="order-heading">
-                  <h2>Đơn đang mở</h2>
+                  <h2>Đơn đang mở</h2><button id="posOpenShiftLink" type="button" class="util-btn" onclick="window.switchStaffTab('zreport')" hidden>Mở ca bán</button><button type="button" class="util-btn" onclick="window.openRefundOrders()">Hủy / hoàn đơn</button>
                   <span class="order-number mono" id="currentOrderCode"></span>
                 </div>
                 <div class="channel-pill-group" id="posChannelGroup" role="group" aria-label="Hình thức phục vụ" title="Phím tắt F3 để chuyển nhanh hình thức đơn">
@@ -268,6 +268,7 @@
               <div class="kds-tickets-area" id="kdsTicketsContainer">
                 <!-- Populated by app.js -->
               </div>
+              <div id="kdsReadyList" class="kds-ready-list"></div>
             </div>
 
             <!-- Right KDS Batch View Sidebar -->
@@ -304,7 +305,7 @@
             <div class="delivery-totals" id="deliveryTotals"></div>
             <div class="ops-filters">
               <label>Kênh bán<select id="deliveryChannel"><option value="">Tất cả</option><option value="GRABFOOD">GrabFood</option><option value="SHOPEEFOOD">ShopeeFood</option></select></label>
-              <label>Trạng thái<select id="deliveryStatus"><option value="">Tất cả</option><option value="PREPARING">Đang pha</option><option value="READY">Chờ bàn giao</option><option value="HANDED_OFF">Đã bàn giao</option><option value="HISTORY">Đơn lịch sử</option></select></label>
+              <label>Trạng thái<select id="deliveryStatus"><option value="">Tất cả</option><option value="PREPARING">Đang pha</option><option value="READY">Chờ bàn giao</option><option value="HANDED_OFF">Đã bàn giao</option><option value="CANCELLED">Đã hủy</option><option value="HISTORY">Đơn lịch sử</option></select></label>
               <label>Tìm đơn<input id="deliverySearch" type="search" placeholder="Mã đơn, mã đối tác hoặc tên người nhận" /></label>
             </div>
             <div class="erp-card erp-table-wrap">
@@ -343,9 +344,9 @@
               <!-- Z-Report Summary Preview -->
               <div class="erp-card">
                 <div class="erp-card-header">
-                  <h3 class="erp-card-title">🧾 Biên Bản Kết Ca &amp; Bàn Giao Quỹ (Z-Report #CA-SANG)</h3>
-                  <button type="button" class="btn-touch btn-primary" onclick="window.submitShiftClosingZReport && window.submitShiftClosingZReport()">
-                    <span>🔒 Chốt Ca &amp; In Phiếu Z-Report</span>
+                  <h3 class="erp-card-title">Ca bán và bàn giao quỹ</h3><button type="button" id="openShiftButton" class="btn-touch btn-primary" onclick="window.openShiftDialog()" hidden>Mở ca</button>
+                  <button type="button" class="btn-touch btn-primary" id="closeShiftButton" onclick="window.submitShiftClosingZReport && window.submitShiftClosingZReport()">
+                    <span>Chốt ca</span>
                   </button>
                 </div>
                 <div style="padding:18px;" id="zReportSummaryPanel">
@@ -368,13 +369,15 @@
         <div class="customer-page customer-menu-page" id="customerMenuPage">
           <header class="customer-menu-header">
             <div>
-              <h1>Thực đơn</h1>
-              <p>Chọn món và điều chỉnh theo khẩu vị.</p>
+              <p data-customer-branch></p><h1 data-customer-brand>Quầy Cà Phê</h1><p id="customerTagline"></p>
             </div>
+            <a id="customerPickupLink" class="customer-route" href="?role=customer&amp;tab=counter&amp;view=guest&amp;live=1">Theo dõi chip</a>
           </header>
+          <p id="customerServiceNote" class="customer-service-note" hidden>Đặt món, đăng ký thành viên hoặc tích điểm tại quầy.</p>
+          <section id="customerOffers" class="customer-offers" aria-label="Ưu đãi cửa hàng"></section>
           <div class="customer-order-layout">
             <div class="customer-menu" id="qrMobileMenuContainer"></div>
-            <aside class="customer-basket" aria-label="Giỏ hàng">
+            <aside class="customer-basket" id="customerBasket" aria-label="Giỏ hàng">
               <h2>Giỏ hàng</h2>
               <div id="qrBasketPreview"></div>
               <div class="customer-total"><span>Tổng cộng</span><strong id="qrCartTotalAmount">0 đ</strong></div>
@@ -385,7 +388,7 @@
                 <div class="customer-loyalty">
                   <input type="tel" id="qrCustomerPhoneInput" placeholder="Số điện thoại" aria-label="Số điện thoại thành viên" />
                   <button type="button" class="btn-touch btn-outline" onclick="window.lookupQrLoyaltyMember()">Tra cứu</button>
-                  <small id="qrLoyaltyStatusText" aria-live="polite"></small>
+                  <small id="qrLoyaltyStatusText" aria-live="polite"></small><button id="qrCreateMember" class="btn-touch btn-outline" type="button" onclick="window.createQrDemoMember()" hidden>Tạo hồ sơ mới</button>
                 </div>
               </details>
               <button type="button" class="customer-invoice" onclick="window.openModal('vatInvoiceModal')">Yêu cầu hóa đơn</button>
@@ -394,14 +397,14 @@
         </div>
         <div class="customer-page customer-counter-page" id="customerCounterPage" hidden>
           <header class="customer-menu-header">
-            <div><h1>Đơn tại quầy</h1><p id="cfdOrderMetaBadge"></p></div>
+            <div><p data-customer-branch></p><h1 data-customer-brand>Quầy Cà Phê</h1><p>Thanh toán và theo dõi số chip nhận đồ</p></div><a id="customerMenuLink" class="customer-route" href="?role=customer&amp;view=guest&amp;live=1">Xem thực đơn</a>
           </header>
-          <div class="counter-summary">
-            <div id="cfdCartMirrorList"></div>
-            <div class="customer-total"><span>Tổng thanh toán</span><strong id="cfdGrandTotalDisplay">0 đ</strong></div>
+          <div class="counter-layout"><div class="counter-summary" id="counterOrderPanel">
+            <p id="cfdOrderMetaBadge"></p><div id="cfdCartMirrorList"></div>
+            <div class="customer-total" id="cfdTotalRow"><span>Tổng thanh toán</span><strong id="cfdGrandTotalDisplay">0 đ</strong></div>
             <div class="counter-member"><span id="cfdMemberName"></span><span id="cfdMemberPoints"></span></div>
             <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
-            <section class="customer-pickup" id="customerPickupQueue" aria-label="Đơn nhận đồ"></section>
+            </div><section class="counter-summary" aria-labelledby="pickupHeading"><h2 id="pickupHeading">Nhận đồ tại quầy</h2><div class="customer-pickup" id="customerPickupQueue" aria-live="polite"></div></section>
           </div>
         </div>
       </section>
@@ -755,10 +758,14 @@
               <form id="storeSettingsForm" class="ops-form">
                 <label>Tên cửa hàng<input name="storeName" maxlength="80" required /></label>
                 <label>Tên chi nhánh<input name="branchName" maxlength="80" required /></label>
+                <label>Thông điệp trên màn hình khách<input name="tagline" maxlength="100" /></label>
+                <label>Số chip tại quầy<input name="chipCount" type="number" min="1" max="99" required /></label>
+                <label>Thời gian chuẩn bị tối thiểu (phút)<input name="minPrepMinutes" type="number" min="1" max="60" required /></label>
+                <label>Tên ngân hàng<input name="bankName" maxlength="60" /></label>
                 <label>Mã BIN ngân hàng (6 chữ số)<input name="bankBin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" /></label>
                 <label>Số tài khoản nhận tiền<input name="bankAccount" inputmode="numeric" pattern="[0-9]{4,19}" maxlength="19" /></label>
                 <label>Tên chủ tài khoản<input name="bankOwner" maxlength="80" /></label>
-                <p class="form-note">Điền đủ thông tin để tạo mã nhận tiền bằng dịch vụ VietQR Quick Link. Khi để trống, POS dùng mã minh họa. Thu ngân xác nhận sau khi đối chiếu tiền về.</p>
+                <p class="form-note">VietQR tạo theo số tiền và nội dung riêng của đơn. Thu ngân đối chiếu tiền đã vào tài khoản trước khi xác nhận.</p>
                 <div class="ops-form-actions"><button type="submit" class="btn-touch btn-primary">Lưu cài đặt</button><output id="storeSettingsStatus" aria-live="polite"></output></div>
               </form>
             </section>
@@ -1099,11 +1106,11 @@
 
   <!-- Scripts: Database Seed & Core Calculation Engine + Full Interactive App -->
   <script src="vendor/sql-wasm.js"></script>
-  <script src="sql-engine.js?v=6"></script>
-  <script src="db-seed.js?v=5"></script>
+  <script src="sql-engine.js?v=8"></script>
+  <script src="db-seed.js?v=8"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="operations.js?v=6"></script>
-  <script src="cloud-store.js"></script>
-  <script src="app.js?v=6"></script>
+  <script src="operations.js?v=8"></script>
+  <script src="cloud-store.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

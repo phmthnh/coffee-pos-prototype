@@ -164,3 +164,55 @@
 #view-manager .erp-scroll-page .erp-card,#view-admin .erp-scroll-page .erp-card { flex-shrink:0; }
 #view-manager .catalog-table,#view-manager .ledger-table { max-height:none; }
 @media(max-width:680px){.pickup-ticket{padding:11px;}}
+
+.customer-page { max-width: 1320px; margin-inline: auto; padding: clamp(16px, 3vw, 34px); }
+.customer-page .customer-menu-header {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 170px;
+  padding: clamp(20px, 4vw, 46px);
+  margin-bottom: 20px;
+  border: 0;
+  border-radius: 18px;
+  background: linear-gradient(100deg, #143e30 16%, #194335 52%, #19433530),
+    #194335 url('assets/menu/mn-02.webp?v=20261202') right 33% / min(54%, 510px) auto no-repeat;
+  color: #fff9ee;
+}
+.customer-page .customer-menu-header h1 { font-size: clamp(28px, 5vw, 56px); margin: 5px 0; max-width: 16ch; line-height: 1.02; }
+.customer-page .customer-menu-header p { margin: 0; color: #fff2dc; }
+.customer-route { color: #173d30; background: #fff9ee; padding: 10px 15px; border-radius: 9px; font-weight: 700; white-space: nowrap; text-decoration: none; }
+.catalog-only .customer-order-layout { grid-template-columns: 1fr; }
+.catalog-only .customer-menu-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.catalog-only .customer-menu-item { display: grid; grid-template-columns: 1fr; padding: 8px; border-radius: 12px; text-align: start; }
+.catalog-only .customer-item-media { width: 100%; aspect-ratio: 1.4; }
+.catalog-only .customer-product-name { padding: 5px 3px 4px; }
+.customer-service-note { color: var(--text-secondary); margin: 0 0 14px; }
+.customer-offers { margin: 0 0 18px; }
+.customer-offers h2, .counter-summary h2 { margin: 0 0 8px; font-size: 1.15rem; }
+.customer-offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px; }
+.customer-offer { display: grid; gap: 4px; padding: 12px 14px; border-radius: 10px; background: var(--bg-surface-1); border: 1px solid var(--border-subtle); border-left: 3px solid var(--brand-accent); }
+.counter-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); align-items: start; gap: 14px; }
+.pickup-public-row[data-called="true"] { color: #fff; background: #215943; border-color: #215943; }
+.pickup-public-row[data-called="true"] span { color: #fff; }
+.pickup-ticket[data-priority="true"], .kds-ticket-card[data-priority="true"] { border-color: #b37827; }
+.fulfillment-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.fulfillment-actions [aria-pressed="true"] { color: #fff; background: #875318; border-color: #875318; }
+.kds-ready-list { display: grid; gap: 8px; padding: 0 12px 12px; }
+.pickup-ticket .fulfillment-actions { grid-column: 1 / -1; }
+.bank-details { width: 100%; margin: 8px 0; display: grid; gap: 6px; }
+.bank-details div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; }
+.bank-details dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.bank-details dt { color: var(--text-secondary); }
+.refund-list { display: grid; gap: 5px; max-height: 300px; overflow: auto; }
+.refund-order { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px; border-bottom: 1px solid var(--border-subtle); }
+.refund-order small { display: block; }
+.refund-search { display: grid; gap: 4px; margin-bottom: 10px; }
+@media (max-width: 900px) { .catalog-only .customer-menu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .catalog-only .customer-menu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .customer-page .customer-menu-header { flex-direction: column; align-items: start; }
+}

@@ -2,9 +2,9 @@
   'use strict';
 
   const $ = id => document.getElementById(id);
-  const settingsDefaults = { storeName: 'Quầy Cà Phê', branchName: 'CN01 · Nguyễn Huệ', bankBin: '', bankAccount: '', bankOwner: '' };
+  const settingsDefaults = { storeName: 'Quầy Cà Phê', branchName: 'CN01 · Nguyễn Huệ', bankBin: '', bankAccount: '', bankOwner: '', bankName: '', tagline: '', chipCount: 30, minPrepMinutes: 4 };
   const deliveryChannels = { GRABFOOD: 'GrabFood', SHOPEEFOOD: 'ShopeeFood' };
-  const deliveryStates = { PREPARING: 'Đang pha', READY: 'Chờ bàn giao', HANDED_OFF: 'Đã bàn giao', HISTORY: 'Đơn lịch sử' };
+  const deliveryStates = { PREPARING: 'Đang pha', READY: 'Chờ bàn giao', HANDED_OFF: 'Đã bàn giao', CANCELLED: 'Đã hủy', HISTORY: 'Đơn lịch sử' };
   const productGroups = { coffee: 'Cà phê', tea: 'Trà', freeze: 'Đá xay', bakery: 'Bánh' };
   const vipTiers = { MEMBER: 'Thành viên · 0%', SILVER: 'Bạc · 0%', GOLD: 'Vàng · 5%', DIAMOND: 'Kim cương · 10%' };
   const stored = (storage, name) => {
@@ -15,7 +15,9 @@
 
   window.createCafeOperations = function ({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers }) {
     const state = () => window.FnBDB.getState();
-    const settings = () => ({ ...settingsDefaults, ...state().storeSettings });
+    const settings = () => ({ ...settingsDefaults, ...Object.fromEntries(Object.entries(
+      (window.CafeCloud?.guestLive() ? window.CafeCloud.publicCatalog()?.brand : state().storeSettings) || {}
+    ).filter(([, value]) => value != null)) });
     const select = (options, selected) => Object.entries(options).map(([value, label]) =>
       `<option value="${escapeHtml(value)}"${selected === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('');
     const closeButton = '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Đóng</button>';
@@ -86,6 +88,11 @@
       const current = settings();
       $('storeNameDisplay').textContent = current.storeName;
       $('storeBranchDisplay').textContent = current.branchName;
+      document.querySelectorAll('[data-customer-brand]').forEach(node => { node.textContent = current.storeName; });
+      document.querySelectorAll('[data-customer-branch]').forEach(node => { node.textContent = current.branchName; });
+      $('customerTagline').textContent = current.tagline || 'Cà phê, trà và bánh tại quầy.';
+      $('customerMenuLink').href = location.pathname + '?role=customer&view=guest&live=1';
+      $('customerPickupLink').href = location.pathname + '?role=customer&tab=counter&view=guest&live=1';
     }
 
     function renderSettings() {
@@ -111,10 +118,10 @@
               (!/^\d{6}$/.test(data.bankBin) || !/^\d{4,19}$/.test(data.bankAccount) || !data.bankOwner)) {
             throw new Error('Điền đủ mã BIN, số tài khoản và tên chủ tài khoản.');
           }
-          window.FnBDB.saveStoreSettings(data);
+          if (!window.FnBDB.saveStoreSettings(data)) throw new Error('Kiểm tra thông tin hoặc số chip đang sử dụng.');
           await window.FnBSQL.flush();
           delete form.dataset.dirty;
-          $('storeSettingsStatus').textContent = 'Đã lưu cài đặt tại quầy này.';
+          $('storeSettingsStatus').textContent = 'Đã lưu cài đặt cửa hàng.';
         });
       };
     }
@@ -124,7 +131,8 @@
     }
 
     function renderDelivery() {
-      const orders = state().completedOrders.filter(order => Object.hasOwn(deliveryChannels, order.channel));
+      const orders = state().completedOrders.filter(order => Object.hasOwn(deliveryChannels, order.channel))
+        .sort((a, b) => Number(Boolean(b.priority)) - Number(Boolean(a.priority)));
       const statuses = orders.map(order => currentDelivery(order).status);
       const pending = statuses.filter(status => status === 'PREPARING' || status === 'READY').length;
       $('activeDeliveryCount').textContent = String(pending);
@@ -147,9 +155,9 @@
           <td>${escapeHtml(delivery.recipient || '—')}<small>${escapeHtml(delivery.phone || '')}</small></td>
           <td>${escapeHtml(delivery.address || 'Chưa có địa chỉ')}<small>${escapeHtml(delivery.courier || '')}</small></td>
           <td><strong>${formatVND(order.total)}</strong><small>${escapeHtml(order.paymentMethod)}</small></td>
-          <td><span class="delivery-state ${delivery.status}">${deliveryStates[delivery.status]}</span></td>
+          <td><span class="delivery-state ${delivery.status}">${deliveryStates[delivery.status]}</span>${order.buzzerNumber ? '<small>Chip #' + order.buzzerNumber + '</small>' : ''}</td>
           <td><button type="button" class="util-btn" onclick="window.editDelivery('${escapeHtml(order.id)}')">Chi tiết</button>
-          ${delivery.status === 'READY' ? `<button type="button" class="util-btn" onclick="window.handOffDelivery('${escapeHtml(order.id)}')">Bàn giao</button>` : ''}</td></tr>`;
+          ${fulfillmentButtons(order, 'Xác nhận bàn giao')}</td></tr>`;
       }).join('') || '<tr><td colspan="6">Chưa có đơn phù hợp.</td></tr>';
     }
 
@@ -176,16 +184,6 @@
           await window.FnBSQL.flush();
           window.closeModal('dynamicActionModal');
         });
-    };
-
-    window.handOffDelivery = async id => {
-      try {
-        window.FnBDB.saveDelivery(id, { status: 'HANDED_OFF' });
-        await window.FnBSQL.flush();
-        showToast('Đã bàn giao', 'Trạng thái đơn vận chuyển đã được lưu.', 'success');
-      } catch (error) {
-        showToast('Chưa bàn giao', error.message, 'warning');
-      }
     };
 
     function renderCatalog() {
@@ -311,16 +309,16 @@
       result.innerHTML = `<div class="vip-card"><strong>${escapeHtml(member.name)}</strong><span>${escapeHtml(member.phone)} · ${escapeHtml(vipTiers[member.tier] || member.tier)}</span>
         <span>${member.points.toLocaleString('vi-VN')} điểm · Chi tiêu ${formatVND(member.totalSpent)}</span></div>
         <div class="ops-form-actions"><button type="button" class="btn-touch btn-primary" id="attachVip">Gắn vào đơn</button>
-        ${shared ? '<button type="button" class="btn-touch btn-outline" id="editVip">Sửa hồ sơ</button>' : ''}</div>`;
+        ${shared && window.CafeCloud.actor()?.role !== 'CASHIER' ? '<button type="button" class="btn-touch btn-outline" id="editVip">Sửa hồ sơ</button>' : ''}</div>`;
       $('attachVip').onclick = () => attachMember(member, shared);
-      if (shared) $('editVip').onclick = () => editMember(member, member.phone, true);
+      if ($('editVip')) $('editVip').onclick = () => editMember(member, member.phone, true);
     }
 
     function editMember(member, phone, shared) {
       formModal(member ? 'Sửa hồ sơ VIP' : 'Tạo hồ sơ VIP', 'memberForm',
         field('name', 'Họ và tên', member?.name, 'required maxlength="100"') +
         field('phone', 'Số điện thoại', phone, 'type="tel" maxlength="20" required') +
-        `<label>Hạng<select name="tier">${select(vipTiers, member?.tier || 'MEMBER')}</select></label>`,
+        `<label>Hạng<select name="tier">${select(shared && window.CafeCloud.actor()?.role === 'CASHIER' ? { MEMBER: vipTiers.MEMBER } : vipTiers, member?.tier || 'MEMBER')}</select></label>`,
         async data => {
           const result = shared ? await request(member ? '/members/' + member.id : '/members', {
             method: member ? 'PATCH' : 'POST', body: data
@@ -361,11 +359,12 @@
       const config = settings();
       const orderNumber = cart.orderNumber;
       return {
-        method, phase, total, orderNumber,
+        method, phase, total, orderNumber, orderId: phase === 'PAID' ? cart.id : null,
         reference: existing?.reference || ('QC ' + (orderNumber || '').replace(/[^A-Za-z0-9]/g, '') + ' ' +
           window.crypto.randomUUID().slice(0, 6).toUpperCase()),
         bank: existing?.bank ?? config.bankBin, account: existing?.account ?? config.bankAccount,
-        owner: existing?.owner ?? config.bankOwner, buzzerNumber: cart.buzzerNumber, estimatedReadyAt: cart.estimatedReadyAt, expiresAt: Date.now() + (phase === 'PAID' ? 90000 : 300000)
+        items: cart.items?.map(({name, qty, size}) => ({name, qty, size})),
+        owner: existing?.owner ?? config.bankOwner, bankName: existing?.bankName ?? config.bankName, buzzerNumber: cart.buzzerNumber, estimatedReadyAt: cart.estimatedReadyAt, expiresAt: Date.now() + (phase === 'PAID' ? 90000 : 300000)
       };
     }
 
@@ -388,7 +387,6 @@
       if (connected()) {
         screenId ||= window.crypto.randomUUID();
         sessionStorage.setItem(screenStorage, screenId);
-        url.searchParams.set('api', activeCredentials().endpoint);
         url.searchParams.set('live','1');
         url.searchParams.set('screen', screenId);
         try {
@@ -399,10 +397,24 @@
       return url.href;
     }
 
-    function drawDemo(canvas, display) {
+    function vietnamTransferPayload(display) {
+      const tag = (id, value) => id + String(value.length).padStart(2, '0') + value;
+      const account = tag('00', display.bank) + tag('01', display.account);
+      const merchant = tag('00', 'A000000727') + tag('01', account) + tag('02', 'QRIBFTTA');
+      const payload = tag('00', '01') + tag('01', '12') + tag('38', merchant) + tag('53', '704') +
+        tag('54', String(display.total)) + tag('58', 'VN') + tag('62', tag('08', display.reference)) + '6304';
+      let checksum = 0xffff;
+      for (const character of payload) {
+        checksum ^= character.charCodeAt(0) << 8;
+        for (let bit = 0; bit < 8; bit++) checksum = ((checksum << 1) ^ ((checksum & 0x8000) ? 0x1021 : 0)) & 0xffff;
+      }
+      return payload + checksum.toString(16).toUpperCase().padStart(4, '0');
+    }
+
+    function drawQr(canvas, payload) {
       if (typeof window.qrcode !== 'function') return;
       const code = window.qrcode(0, 'M');
-      code.addData('CAFE DEMO ' + display.reference + ' ' + display.total + ' VND');
+      code.addData(payload);
       code.make();
       const size = (code.getModuleCount() + 8) * 5;
       canvas.width = canvas.height = size;
@@ -423,27 +435,19 @@
       const phase = display.phase === 'PAID' ? 'Đã ghi nhận' : display.method === 'CASH' ? 'Chờ thu tiền mặt' : bank ? 'Chờ chuyển khoản' : 'Mã minh họa · Không chuyển tiền';
       container.innerHTML = `<div class="payment-amount"><span>${display.method === 'CASH' ? 'Tiền mặt' : 'VietQR'} · ${escapeHtml(display.orderNumber)}</span>
         <strong>${formatVND(display.total)}</strong><span>${phase}</span></div>`;
-      if (display.buzzerNumber) container.insertAdjacentHTML('beforeend', '<p>Nhận chip <strong>#' +
+      if (display.buzzerNumber && display.phase === 'PAID') container.insertAdjacentHTML('beforeend', '<p>Nhận chip <strong>#' +
         Number(display.buzzerNumber) + '</strong> · Dự kiến ' + formatReadyTime(display.estimatedReadyAt) + '</p>');
       if (!qr) return;
-      if (!bank) {
-        const canvas = document.createElement('canvas');
-        canvas.setAttribute('role', 'img');
-        canvas.setAttribute('aria-label', 'Mã QR minh họa');
-        container.append(canvas);
-        drawDemo(canvas, display);
-        return;
-      }
-      const image = document.createElement('img');
-      image.alt = 'Mã VietQR chuyển khoản';
-      image.referrerPolicy = 'no-referrer';
-      image.src = 'https://img.vietqr.io/image/' + display.bank + '-' + display.account + '-qr_only.png?' +
-        new URLSearchParams({ amount: String(display.total), addInfo: display.reference, accountName: display.owner });
-      image.onerror = () => { image.replaceWith(document.createTextNode('Chưa tải được mã. Kiểm tra kết nối hoặc thông tin chuyển khoản bên dưới.')); };
-      container.append(image);
-      const details = document.createElement('p');
-      details.textContent = display.owner + ' · ' + display.account + ' · Nội dung ' + display.reference;
-      container.append(details);
+      const canvas = document.createElement('canvas');
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', bank ? 'Mã VietQR chuyển khoản' : 'Mã QR minh họa');
+      container.append(canvas);
+      drawQr(canvas, bank ? vietnamTransferPayload(display) : 'CAFE DEMO ' + display.reference + ' ' + display.total + ' VND');
+      if (bank) container.insertAdjacentHTML('beforeend', `<dl class="bank-details">
+        <div><dt>Ngân hàng</dt><dd>${escapeHtml(display.bankName || (display.bank === '970418' ? 'BIDV' : display.bank))}</dd></div>
+        <div><dt>Người nhận</dt><dd>${escapeHtml(display.owner)}</dd></div>
+        <div><dt>Số tài khoản</dt><dd>${escapeHtml(display.account)}</dd></div>
+        <div><dt>Nội dung chuyển khoản</dt><dd>${escapeHtml(display.reference)}</dd></div></dl>`);
     }
 
     function renderCounter() {
@@ -454,6 +458,14 @@
       const display = remoteScreen ? remoteDisplay : localDisplay;
       const usable = display && Number(display.expiresAt) > Date.now();
       box.hidden = !(usable || (remoteScreen && remoteUnavailable));
+      if (window.CafeCloud.guestLive()) {
+        $('counterOrderPanel').hidden = !remoteScreen;
+        $('cfdOrderMetaBadge').textContent = usable ? 'Đơn ' + display.orderNumber : 'Đang chờ đơn từ quầy';
+        $('cfdCartMirrorList').innerHTML = usable ? (display.items || []).map(item => `<p>${Number(item.qty)} × ${escapeHtml(item.name)} · ${escapeHtml(item.size)}</p>`).join('') : '';
+        $('cfdTotalRow').hidden = true;
+        $('cfdMemberName').textContent = '';
+        $('cfdMemberPoints').textContent = '';
+      }
       if (usable) {
         $('cfdGrandTotalDisplay').textContent = formatVND(display.total);
         const marker = JSON.stringify(display);
@@ -464,15 +476,19 @@
       } else {
         box.dataset.marker = '';
         box.textContent = remoteUnavailable ? 'Đang chờ kết nối với quầy thanh toán.' : '';
-        if (!remoteScreen) $('cfdGrandTotalDisplay').textContent = formatVND(window.FnBDB.getActiveCartSummary().grandTotalPayable);
+        if (!remoteScreen && !window.CafeCloud.guestLive()) $('cfdGrandTotalDisplay').textContent = formatVND(window.FnBDB.getActiveCartSummary().grandTotalPayable);
       }
     }
 
-    function showPayment(summary, method, onConfirm) {
+    function showPayment(summary, method, onConfirm, currentSummary = () => window.FnBDB.getActiveCartSummary()) {
       const display = paymentSnapshot(method, 'PENDING', summary.cart, summary.grandTotalPayable);
-      display.buzzerNumber = ['DINE_IN','TAKEAWAY'].includes(summary.cart.channel)
-        ? summary.cart.buzzerNumber || window.FnBDB.pickupChipOptions()[0] || null : null;
+      const chips = window.FnBDB.pickupChipOptions();
+      display.buzzerNumber = chips.includes(Number(summary.cart.buzzerNumber)) ? Number(summary.cart.buzzerNumber) : chips[0];
+      if (!display.buzzerNumber) return showToast('Hết chip trống', 'Thu lại chip đã giao trước khi nhận tiền.', 'warning');
+      if (connected() && method === 'VIETQR' && !display.bank) return showToast('Chưa cấu hình VietQR', 'Quản trị viên cần lưu tài khoản nhận tiền.', 'warning');
       display.estimatedReadyAt = window.FnBDB.pickupEstimate(summary.totalQty);
+      display.lineIds = summary.cart.items.map(item => item.uid);
+      display.items = summary.cart.items.map(({name, qty, size}) => ({name, qty, size}));
       const signature = JSON.stringify(summary.cart);
       openDynamicModal(method === 'CASH' ? 'Kiểm tra đơn thu tiền mặt' : 'Kiểm tra đơn VietQR',
         '<div class="payment-review">' + summary.cart.items.map(item =>
@@ -492,7 +508,7 @@
       };
       $('confirmQrPayment').onclick = async event => {
         const button = event.currentTarget;
-        const current = window.FnBDB.getActiveCartSummary();
+        const current = currentSummary();
         if (current.grandTotalPayable !== summary.grandTotalPayable || JSON.stringify(current.cart) !== signature
             || display.expiresAt <= Date.now()) {
           window.closeModal('dynamicActionModal');
@@ -500,13 +516,17 @@
           return;
         }
         button.disabled = true;
+        $('cancelQrPayment').disabled = true;
         try {
-          const completed = await onConfirm(display.buzzerNumber);
+          const completed = await onConfirm(display.buzzerNumber, display.reference);
           if (completed) {
             window.closeModal('dynamicActionModal');
             publishCounter(paymentSnapshot(method, 'PAID', completed, completed.total, display));
           }
-        } finally { button.disabled = false; }
+        } finally {
+          button.disabled = false;
+          if ($('cancelQrPayment')) $('cancelQrPayment').disabled = false;
+        }
       };
     }
 
@@ -525,34 +545,90 @@
         : 'đang cập nhật';
     }
 
-    function renderPickup() {
-      const active = state().completedOrders.filter(order => ['PREPARING','READY'].includes(order.pickupStatus));
-      $('pickupQueue').innerHTML = active.map(order => `<article class="erp-card pickup-ticket">
-        <strong class="pickup-number">#${order.buzzerNumber}</strong>
-        <div><h2>${escapeHtml(order.orderNumber)} · ${order.pickupStatus === 'READY' ? 'Mời nhận đồ' : 'Đang pha'}</h2>
-        <p>${order.pickupStatus === 'READY' ? 'Báo chip tại quầy và xác nhận khi khách đã nhận.' : 'Dự kiến ' + formatReadyTime(order.estimatedReadyAt)}</p>
-        ${order.items.map(item => `<small>${item.qty} × ${escapeHtml(item.name)} · ${escapeHtml(itemModifiers(item))}</small>`).join('')}</div>
-        ${order.pickupStatus === 'READY' ? `<button class="btn-touch btn-primary" type="button" onclick="window.collectPickup('${escapeHtml(order.id)}')">Đã giao và thu chip</button>` : ''}
-      </article>`).join('') || '<p>Chưa có đơn đang chờ nhận đồ.</p>';
-      const publicOrders = window.CafeCloud?.publicPickupRows() || active;
-      $('customerPickupQueue').innerHTML = publicOrders.map(order => `<div class="pickup-public-row">
-        <strong>Chip #${Number(order.buzzerNumber)}</strong><span>${order.pickupStatus === 'READY'
-          ? 'Mời nhận đồ' : 'Dự kiến ' + formatReadyTime(order.estimatedReadyAt)}</span></div>`).join('');
-      if ($('posChipSelect')) {
-        const chips = window.FnBDB.pickupChipOptions();
-        const selected = Number(state().activeCart.buzzerNumber);
-        $('posChipSelect').innerHTML = select({ '0': 'Chọn tự động', ...Object.fromEntries(chips.map(chip => [chip, 'Chip #' + chip])) }, String(selected || 0));
-        if (selected && !chips.includes(selected)) $('posChipSelect').value = '0';
-        $('posEstimatedReady').textContent = formatReadyTime(window.FnBDB.pickupEstimate(window.FnBDB.getActiveCartSummary().totalQty));
-      }
+    function fulfillmentButtons(order, completion = 'Xác nhận đã giao') {
+      if (!['PREPARING', 'READY'].includes(order.pickupStatus)) return '';
+      const id = escapeHtml(order.id);
+      return `<div class="fulfillment-actions">
+        <button type="button" class="util-btn" aria-pressed="${Boolean(order.priority)}" onclick="window.updateOrderPriority('${id}', ${!order.priority})">${order.priority ? 'Bỏ ưu tiên' : 'Ưu tiên'}</button>
+        ${order.pickupStatus === 'READY' ? `<button type="button" class="btn-touch btn-outline" onclick="window.callOrderChip('${id}')">${order.pickupNotifiedAt ? 'Báo lại' : 'Đã rung chip · Báo khách'}</button>` : ''}
+        ${order.pickupNotifiedAt ? `<button type="button" class="btn-touch btn-primary" onclick="window.collectPickup('${id}')">${completion}</button>` : ''}
+      </div>`;
     }
 
-    window.collectPickup = async id => {
+    function pickupTicket(order, details = true) {
+      return `<article class="erp-card pickup-ticket" data-priority="${Boolean(order.priority)}">
+        <strong class="pickup-number">#${Number(order.buzzerNumber)}</strong>
+        <div><h2>${escapeHtml(order.orderNumber)} · ${order.pickupNotifiedAt ? 'Đã báo khách' : order.pickupStatus === 'READY' ? 'Đã pha xong' : 'Đang pha'}</h2>
+        <p>${order.priority ? 'Ưu tiên · ' : ''}${order.pickupStatus === 'READY' ? 'Bấm bộ phát chip tại quầy trước khi báo khách.' : 'Dự kiến ' + formatReadyTime(order.estimatedReadyAt)}</p>
+        ${details ? order.items.map(item => `<small>${item.qty} × ${escapeHtml(item.name)} · ${escapeHtml(itemModifiers(item))}</small>`).join('') : ''}</div>
+        ${fulfillmentButtons(order, 'Đã giao và thu chip')}
+      </article>`;
+    }
+
+    function renderPickup() {
+      const active = state().completedOrders.filter(order => ['PREPARING','READY'].includes(order.pickupStatus))
+        .sort((a, b) => Number(Boolean(b.priority)) - Number(Boolean(a.priority)) || a.estimatedReadyAt - b.estimatedReadyAt);
+      $('pickupQueue').innerHTML = active.map(order => pickupTicket(order)).join('') || '<p>Chưa có đơn đang chờ nhận đồ.</p>';
+      $('kdsReadyList').innerHTML = active.filter(order => order.pickupStatus === 'READY').map(order => pickupTicket(order, false)).join('');
+      const publicOrders = window.CafeCloud?.publicPickupRows() || active.filter(order => order.buzzerNumber);
+      $('customerPickupQueue').innerHTML = publicOrders.map(order => `<div class="pickup-public-row" data-called="${Boolean(order.pickupNotifiedAt)}">
+        <strong>Chip #${Number(order.buzzerNumber)}</strong><span>${order.pickupNotifiedAt
+          ? 'Mời bạn nhận đồ' : order.pickupStatus === 'READY' ? 'Đang chuẩn bị giao' : 'Dự kiến ' + formatReadyTime(order.estimatedReadyAt)}</span></div>`).join('') ||
+          '<p>Chưa có số đang chờ.</p>';
+      const chips = window.FnBDB.pickupChipOptions();
+      const selected = Number(state().activeCart.buzzerNumber);
+      $('posChipSelect').innerHTML = select({ '0': 'Chọn tự động', ...Object.fromEntries(chips.map(chip => [chip, 'Chip #' + chip])) }, String(selected || 0));
+      if (selected && !chips.includes(selected)) $('posChipSelect').value = '0';
+      $('posEstimatedReady').textContent = formatReadyTime(window.FnBDB.pickupEstimate(window.FnBDB.getActiveCartSummary().totalQty));
+    }
+
+    async function fulfillmentAction(name, ...args) {
       try {
-        window.FnBDB.collectPickup(id);
+        if (!window.FnBDB[name](...args)) throw new Error('Trạng thái đơn đã thay đổi. Kiểm tra lại hàng đợi.');
         await window.FnBSQL.flush();
-      } catch (error) { showToast('Chưa thu hồi chip', error.message, 'warning'); }
-    };
+      } catch (error) { showToast('Chưa cập nhật đơn', error.message, 'warning'); }
+    }
+    window.collectPickup = id => fulfillmentAction('collectPickup', id);
+    window.callOrderChip = id => fulfillmentAction('notifyPickup', id);
+    window.updateOrderPriority = (id, priority) => fulfillmentAction('setOrderPriority', id, priority);
+
+    function openRefunds() {
+      const orders = state().completedOrders.filter(order => order.isSessionOrder && !order.isHistoricalSeed);
+      const list = orders.map(order => `<article class="refund-order"><div><strong>${escapeHtml(order.orderNumber)} · ${formatVND(order.total)}</strong>
+        <small>${escapeHtml(order.timestamp)} · ${escapeHtml(order.paymentMethod)} · ${order.itemsCount} món</small></div>
+        <button class="btn-touch btn-outline" type="button" data-order="${escapeHtml(order.id)}"
+          ${order.refund?.status === 'REFUNDED' ? 'disabled' : ''}>${order.refund?.status === 'REFUNDED' ? 'Đã hoàn tiền' :
+          order.refund ? 'Xem yêu cầu' : 'Hủy và yêu cầu hoàn'}</button></article>`).join('');
+      openDynamicModal('Hủy đơn và hoàn tiền', `<label class="refund-search">Tìm mã đơn<input id="refundSearch" type="search" placeholder="#093" /></label>
+        <div class="refund-list">${list || '<p>Chưa có đơn đã thanh toán.</p>'}</div>`, closeButton);
+      const buttons = $('dynamicActionModal').querySelectorAll('[data-order]');
+      buttons.forEach(button => { button.onclick = () => editRefund(orders.find(order => order.id === button.dataset.order)); });
+      $('refundSearch').oninput = event => buttons.forEach(button => {
+        button.closest('article').hidden = !button.closest('article').textContent.toLowerCase().includes(event.target.value.trim().toLowerCase());
+      });
+    }
+
+    function editRefund(order) {
+      const canConfirm = !connected() || ['MANAGER','ADMIN'].includes(window.CafeCloud.actor()?.role);
+      if (order.refund && !canConfirm) {
+        openDynamicModal('Đang chờ hoàn tiền', '<p>' + escapeHtml(order.refund.reason) + '</p><p>Quản lý xác nhận sau khi khách đã nhận tiền.</p>', closeButton);
+        return;
+      }
+      const confirming = order.refund?.status === 'PENDING';
+      const guidance = confirming ? (order.paymentMethod === 'CASH' ? 'Trả tiền mặt cho khách trước khi xác nhận.' :
+        'Thực hiện hoàn tiền tại ngân hàng và nhập mã giao dịch hoàn.') :
+        'Thu lại chip nếu đã giao. Sau khi hủy, đơn rời hàng đợi. Quản lý ghi nhận hoàn tiền sau khi khách nhận tiền.';
+      formModal((confirming ? 'Ghi nhận hoàn tiền · ' : 'Hủy đơn · ') + order.orderNumber, 'refundForm',
+        `<p class="form-note"><strong>${formatVND(order.total)}</strong> · ${guidance}</p>` +
+        field('detail', confirming ? 'Mã giao dịch hoặc số phiếu hoàn' : 'Lý do hủy', '', 'required minlength="3" maxlength="160"'),
+        async data => {
+          if (!window.FnBDB.refundOrder(order.id, data.detail, confirming)) throw new Error('Kiểm tra trạng thái đơn và ca đang mở.');
+          await window.FnBSQL.flush();
+          openRefunds();
+        });
+    }
+
+    window.openRefundOrders = openRefunds;
 
     function bind() {
       applyStoreSettings();
@@ -563,7 +639,7 @@
       window.addEventListener('storage', event => { if (event.key === counterStorage) renderCounter(); });
       const params = new URLSearchParams(location.search);
       if (params.get('role') === 'customer' && params.get('tab') === 'counter' && /^[A-Za-z0-9_-]{20,80}$/.test(params.get('screen') || '')) {
-        try { remoteScreen = { id: params.get('screen'), endpoint: baseUrl(params.get('api')) }; } catch {}
+        try { remoteScreen = { id: params.get('screen'), endpoint: baseUrl(window.CafeCloud.endpoint) }; } catch {}
       }
       async function pollCounter() {
         if (remoteScreen && !$('customerCounterPage').hidden) {

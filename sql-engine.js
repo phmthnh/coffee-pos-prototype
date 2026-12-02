@@ -111,7 +111,7 @@
 
   function writeChanges(next, previous, reset, db = localDatabase()) {
     const oldIngredients = new Map((previous?.rawMaterials || []).map(raw => [raw.id, raw]));
-    const oldOrders = new Set((previous?.completedOrders || []).map(order => order.id));
+    const oldOrders = new Map((previous?.completedOrders || []).map(order => [order.id, order]));
     const oldMovements = new Set((previous?.inventoryMovements || []).map(move => move.id));
 
     transaction(db, function () {
@@ -136,7 +136,9 @@
         });
       });
       next.completedOrders.forEach(function (order) {
-        if (!oldOrders.has(order.id)) writeOrder(db, order);
+        if (order.refund?.status === 'REFUNDED') {
+          if (oldOrders.has(order.id)) db.run('DELETE FROM orders WHERE id = ?', [order.id]);
+        } else if (!oldOrders.has(order.id)) writeOrder(db, order);
       });
       (next.inventoryMovements || []).forEach(function (move) {
         if (oldMovements.has(move.id)) return;

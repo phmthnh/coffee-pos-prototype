@@ -2231,7 +2231,7 @@
     });
 
     // 2. Session orders created live during prototype usage (explicitly tagged isSessionOrder === true)
-    const sessionOrders = (state.completedOrders || []).filter(function (o) { return o.isSessionOrder === true; });
+    const sessionOrders = (state.completedOrders || []).filter(function (o) { return o.isSessionOrder === true && o.refund?.status !== 'REFUNDED'; });
 
     let sessionGrossBillings = 0;
     let sessionDiscount = 0;
@@ -2715,20 +2715,68 @@
    */
   function pickupEstimate(quantity) {
     const waiting = state.kdsTickets.reduce((all, ticket) => all + ticket.items.reduce((n, item) => n + item.qty, 0), 0);
-    return Date.now() + Math.max(4, Math.ceil((waiting + quantity) / 3) * 2) * 60000;
+    return Date.now() + Math.max(Number(state.storeSettings?.minPrepMinutes || 4), Math.ceil((waiting + quantity) / 3) * 2) * 60000;
   }
 
   function pickupChipOptions() {
-    const busy = new Set(state.completedOrders.filter(order => order.pickupStatus && order.pickupStatus !== 'COLLECTED').map(order => order.buzzerNumber));
-    return Array.from({length: 30}, (_, index) => index + 1).filter(chip => !busy.has(chip));
+    const busy = new Set(state.completedOrders.filter(order => ['PREPARING', 'READY'].includes(order.pickupStatus)).map(order => order.buzzerNumber));
+    return Array.from({length: Number(state.storeSettings?.chipCount || 30)}, (_, index) => index + 1).filter(chip => !busy.has(chip));
+  }
+
+  function setOrderPriority(id, priority) {
+    const order = state.completedOrders.find(entry => entry.id === id);
+    if (!order || !['PREPARING', 'READY'].includes(order.pickupStatus) || typeof priority !== 'boolean') return null;
+    order.priority = priority;
+    const ticket = state.kdsTickets.find(entry => entry.orderId === id);
+    if (ticket) ticket.priority = priority;
+    saveToStorage('ORDER_PRIORITY_UPDATED');
+    return order;
+  }
+
+  function notifyPickup(id) {
+    const order = state.completedOrders.find(entry => entry.id === id);
+    if (!order || order.pickupStatus !== 'READY') return null;
+    order.pickupNotifiedAt = Date.now();
+    saveToStorage('PICKUP_NOTIFIED');
+    return order;
   }
 
   function collectPickup(id) {
     const order = state.completedOrders.find(entry => entry.id === id);
-    if (!order || order.pickupStatus !== 'READY') return null;
+    if (!order || order.pickupStatus !== 'READY' || !order.pickupNotifiedAt) return null;
     order.pickupStatus = 'COLLECTED';
     order.collectedAt = Date.now();
+    if (state.delivery?.[id]) Object.assign(state.delivery[id], { status: 'HANDED_OFF', updatedAt: localDateTime() });
+    addAuditLog('Nhân viên', 'CASHIER', 'ORDER_FULFILLED', id, 'Đã giao đồ và thu chip.', {}, { chip: order.buzzerNumber });
     saveToStorage('PICKUP_COLLECTED');
+    return order;
+  }
+
+  function refundOrder(id, text, confirmed) {
+    const order = state.completedOrders.find(entry => entry.id === id && entry.isSessionOrder && !entry.isHistoricalSeed);
+    const detail = String(text || '').trim();
+    if (!order || detail.length < 3 || detail.length > 160 ||
+        (confirmed ? order.refund?.status !== 'PENDING' || state.shiftInfo.status === 'CLOSED' : order.refund)) return null;
+    if (confirmed) {
+      const shift = state.shiftInfo;
+      if (shift.day && shift.day !== localDateTime().slice(0, 10)) return null;
+      Object.assign(order.refund, { status: 'REFUNDED', reference: detail, confirmedAt: localDateTime(), shiftCode: shift.shiftCode });
+      shift.refundsOrVoidsCount = (shift.refundsOrVoidsCount || 0) + 1;
+      shift.refundsOrVoidsAmount = (shift.refundsOrVoidsAmount || 0) + order.total;
+      if (order.paymentMethod === 'CASH') shift.cashInDrawerExpected -= order.total;
+      const member = state.loyaltyMembers.find(entry => entry.id === order.memberId);
+      if (member) {
+        member.points -= Math.floor(order.total / 10000);
+        member.totalSpent -= order.total;
+      }
+    } else {
+      order.refund = { status: 'PENDING', reason: detail, requestedAt: localDateTime() };
+      order.pickupStatus = 'CANCELLED';
+      state.kdsTickets = state.kdsTickets.filter(ticket => ticket.orderId !== id);
+      if (state.delivery?.[id]) Object.assign(state.delivery[id], { status: 'CANCELLED', updatedAt: localDateTime() });
+    }
+    addAuditLog('Nhân viên', 'CASHIER', confirmed ? 'REFUND_CONFIRMED' : 'REFUND_REQUESTED', id, detail, {}, order.refund);
+    saveToStorage('ORDER_REFUND_UPDATED');
     return order;
   }
 
@@ -2784,15 +2832,17 @@
       return null;
     }
 
-    const pickup = ['DINE_IN', 'TAKEAWAY'].includes(channel.code);
-    const freeChips = pickup ? pickupChipOptions() : [];
-    const chosenChip = Number(summary.cart.buzzerNumber || opts.buzzerNumber);
-    const chip = pickup ? (chosenChip || freeChips[0]) : null;
-    if (pickup && !freeChips.includes(chip)) {
+    if (state.shiftInfo.status === 'CLOSED' || (state.shiftInfo.day && state.shiftInfo.day !== localDateTime().slice(0, 10))) {
+      lastOrderError = 'Kiểm tra và mở ca bán hôm nay trước khi thanh toán.';
+      return null;
+    }
+    const freeChips = pickupChipOptions();
+    const chip = Number(opts.buzzerNumber || summary.cart.buzzerNumber) || freeChips[0];
+    if (!freeChips.includes(chip)) {
       lastOrderError = 'Chip rung đã được dùng hoặc đã hết. Chọn một chip đang trống.';
       return null;
     }
-    const eta = pickup ? pickupEstimate(summary.totalQty) : null;
+    const eta = pickupEstimate(summary.totalQty);
     const consumption = new Map();
     for (const item of summary.cart.items) {
       const product = state.menuItems.find(entry => entry.id === item.itemId);
@@ -2869,9 +2919,10 @@
       tableName: serviceLocation,
       customerName: summary.cart.customerName || 'Khách lẻ',
       customerPhone: summary.cart.customerPhone || '',
-      paymentMethod: payMethod,
+      paymentMethod: payMethod, paymentReference: opts.paymentReference || '',
       ...(summary.cart.sharedMember ? { sharedMemberId: summary.cart.sharedMember.id, loyaltyEndpoint: summary.cart.sharedMember.endpoint, loyaltySynced: false } : {}),
-      buzzerNumber: chip, estimatedReadyAt: eta, pickupStatus: pickup ? 'PREPARING' : null,
+      buzzerNumber: chip, estimatedReadyAt: eta, pickupStatus: 'PREPARING',
+      shiftCode: state.shiftInfo.shiftCode, memberId: summary.cart.sharedMember ? null : summary.cart.customerId,
       subtotal: summary.subtotal,
       discount: summary.totalDiscount,
       netBeforeTax: summary.netBeforeTax,
@@ -3257,15 +3308,32 @@
   /**
    * Closes current shift (Z-Report), saves archive record & resets shift counters for new shift
    */
+  function openShift(openingFloatCash, cashierName = 'Thu ngân') {
+    if (state.shiftInfo.status !== 'CLOSED' || !Number.isSafeInteger(openingFloatCash) || openingFloatCash < 0 || openingFloatCash > 100000000) return null;
+    const openedAt = localDateTime();
+    const day = openedAt.slice(0, 10);
+    if (state.shiftInfo.day !== day) {
+      for (const item of state.menuItems) item.soldCountToday = 0;
+      for (const branch of state.branches || []) branch.dailyRevenue = 0;
+    }
+    state.shiftInfo = { shiftCode: 'CA-' + day + '-' + ((state.closedShiftsArchive || []).length + 1),
+      cashierName, status: 'OPEN', day, openedAt, openingFloatCash, cashInDrawerExpected: openingFloatCash,
+      cashSalesToday: 0, vietQrSalesToday: 0, cardSalesToday: 0, eWalletSalesToday: 0, refundsOrVoidsCount: 0, refundsOrVoidsAmount: 0 };
+    saveToStorage('SHIFT_OPENED');
+    return state.shiftInfo;
+  }
+
   function closeShiftZReport(actualCountedTotal) {
     const shift = state.shiftInfo;
+    if (shift.status === 'CLOSED' || state.kdsTickets.length || state.completedOrders.some(order => ['PREPARING', 'READY'].includes(order.pickupStatus)) ||
+        !Number.isSafeInteger(actualCountedTotal) || actualCountedTotal < 0 || actualCountedTotal > 1000000000) return null;
     const expected = shift.cashInDrawerExpected || 0;
     const counted = Math.max(0, Math.round(Number(actualCountedTotal) || 0));
     const variance = counted - expected;
 
     state.closedShiftsArchive = state.closedShiftsArchive || [];
     const closedRecord = Object.assign({}, shift, {
-      closedAt: new Date().toLocaleString('vi-VN'),
+      closedAt: localDateTime(), status: 'CLOSED',
       actualCountedCash: counted,
       variance: variance
     });
@@ -3281,22 +3349,7 @@
       { shiftCode: shift.shiftCode, actualCountedCash: counted, variance: variance, status: 'CLOSED' }
     );
 
-    const nextShiftIdx = state.closedShiftsArchive.length + 2;
-    const now = new Date();
-    const pad = function (v) { return String(v).padStart(2, '0'); };
-    state.shiftInfo = {
-      shiftCode: 'CA-2411-S' + nextShiftIdx,
-      cashierName: 'Phạm Khánh Linh (NV-004)',
-      openedAt: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()),
-      openingFloatCash: 2000000,
-      cashSalesToday: 0,
-      vietQrSalesToday: 0,
-      cardSalesToday: 0,
-      eWalletSalesToday: 0,
-      cashInDrawerExpected: 2000000,
-      refundsOrVoidsCount: 0,
-      refundsOrVoidsAmount: 0
-    };
+    state.shiftInfo = { ...closedRecord, day: shift.day || shift.openedAt?.slice(0, 10) };
 
     saveToStorage('SHIFT_CLOSED_Z_REPORT', closedRecord);
     return closedRecord;
@@ -3329,14 +3382,18 @@
   function activeOffers(cart, subtotal) {
     const today = localDateTime().slice(0, 10);
     const categories = new Set((cart.items || []).map(line => state.menuItems.find(item => item.id === line.itemId)?.iconType));
-    return state.vouchers.filter(offer => {
-      if (offer.disabled || (offer.startsOn && today < offer.startsOn) || (offer.endsOn && today > offer.endsOn)) return false;
+    return publishedOffers(today).filter(offer => {
       if (subtotal < offer.minOrder) return false;
       if (offer.code === 'TCH15') return categories.has('tea') || categories.has('freeze');
       if (offer.code === 'COMBOSANG') return categories.has('coffee') && categories.has('bakery');
       if (offer.code === 'VIPDIAMOND') return false; // Legacy redemption requires a points debit.
       return true;
     });
+  }
+
+  function publishedOffers(today = localDateTime().slice(0, 10)) {
+    return state.vouchers.filter(offer => !offer.disabled && offer.code !== 'VIPDIAMOND' &&
+      (!offer.startsOn || today >= offer.startsOn) && (!offer.endsOn || today <= offer.endsOn));
   }
 
   function saveOffer(input, originalCode) {
@@ -3413,8 +3470,21 @@
   }
 
   function saveStoreSettings(settings) {
-    state.storeSettings = settings;
+    const normalized = {};
+    for (const [field, limit] of Object.entries({ storeName: 80, branchName: 80, bankBin: 6, bankAccount: 19, bankOwner: 80, bankName: 60, tagline: 100 })) {
+      normalized[field] = String(settings?.[field] || '').trim().slice(0, limit);
+    }
+    normalized.chipCount = Number(settings?.chipCount || 30);
+    normalized.minPrepMinutes = Number(settings?.minPrepMinutes || 4);
+    const { bankBin, bankAccount, bankOwner } = normalized;
+    if (!normalized.storeName || !normalized.branchName ||
+        ((bankBin || bankAccount || bankOwner) && (!/^\d{6}$/.test(bankBin) || !/^\d{4,19}$/.test(bankAccount) || !bankOwner)) ||
+        !Number.isInteger(normalized.chipCount) || normalized.chipCount < 1 || normalized.chipCount > 99 ||
+        !Number.isInteger(normalized.minPrepMinutes) || normalized.minPrepMinutes < 1 || normalized.minPrepMinutes > 60 ||
+        state.completedOrders.some(order => ['PREPARING', 'READY'].includes(order.pickupStatus) && order.buzzerNumber > normalized.chipCount)) return null;
+    state.storeSettings = normalized;
     saveToStorage('SETTINGS_UPDATED');
+    return normalized;
   }
 
   function saveDelivery(id, patch) {
@@ -3424,9 +3494,7 @@
     const current = state.delivery[id] || {
       status: state.kdsTickets.some(ticket => ticket.orderId === id) ? 'PREPARING' : 'HISTORY'
     };
-    if (patch.status && !(current.status === 'READY' && patch.status === 'HANDED_OFF')) {
-      throw new Error('Chỉ bàn giao đơn đã pha xong.');
-    }
+    if (patch.status) throw new Error('Báo chip và xác nhận bàn giao theo trạng thái đơn.');
     state.delivery[id] = { ...current, ...patch, updatedAt: localDateTime() };
     saveToStorage('DELIVERY_UPDATED');
   }
@@ -3457,7 +3525,7 @@
     },
     formatVND: formatVND,
     resetDemoData: resetDemoData,
-    pickupEstimate, pickupChipOptions, collectPickup, upsertDemoMember, holdCart, restoreHeldCart, deleteHeldCart,
+    pickupEstimate, pickupChipOptions, collectPickup, setOrderPriority, notifyPickup, refundOrder, openShift, publishedOffers, upsertDemoMember, holdCart, restoreHeldCart, deleteHeldCart,
     activeOffers, saveOffer, updateIngredientProfile, saveCatalogItem, setProductArchived, saveStoreSettings, saveDelivery, acknowledgeLoyalty,
 
     // Calculators

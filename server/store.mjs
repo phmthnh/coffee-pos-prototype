@@ -24,7 +24,11 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS cafe_shop (id INTEGER PRIMARY KEY CHECK(id = 1), revision INTEGER NOT NULL, last_op TEXT, document TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS cafe_operations (id TEXT PRIMARY KEY, actor TEXT NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS cafe_order_ledger (id TEXT PRIMARY KEY, actor TEXT NOT NULL, created_at TEXT NOT NULL,
-    total INTEGER NOT NULL, payment TEXT NOT NULL, channel TEXT NOT NULL, chip INTEGER, document TEXT NOT NULL)`
+    total INTEGER NOT NULL, payment TEXT NOT NULL, channel TEXT NOT NULL, chip INTEGER, document TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS cafe_fulfillment_events (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, actor TEXT NOT NULL,
+    action TEXT NOT NULL, created_at TEXT NOT NULL, document TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS cafe_refunds (order_id TEXT PRIMARY KEY, actor TEXT NOT NULL, created_at TEXT NOT NULL,
+    total INTEGER NOT NULL, payment TEXT NOT NULL, document TEXT NOT NULL)`
 ];
 
 function encodePassword(password) {
@@ -71,8 +75,10 @@ function project(shop, register, actor) {
       ({ ...order, items: order.items?.map(({lineAccountingCogs,lineMarketCogs,...item}) => item) }));
   }
   if (actor.role === 'BARISTA') {
-    view.completedOrders = view.completedOrders.filter(order => order.pickupStatus && order.pickupStatus !== 'COLLECTED')
-      .map(({ id, orderNumber, buzzerNumber, estimatedReadyAt, pickupStatus, items }) => ({ id, orderNumber, buzzerNumber, estimatedReadyAt, pickupStatus, items }));
+    view.storeSettings = { storeName: view.storeSettings?.storeName, branchName: view.storeSettings?.branchName,
+      chipCount: view.storeSettings?.chipCount, minPrepMinutes: view.storeSettings?.minPrepMinutes };
+    view.completedOrders = view.completedOrders.filter(order => ['PREPARING','READY'].includes(order.pickupStatus))
+      .map(({ id, orderNumber, buzzerNumber, estimatedReadyAt, pickupStatus, pickupNotifiedAt, priority, items, channel }) => ({ id, orderNumber, buzzerNumber, estimatedReadyAt, pickupStatus, pickupNotifiedAt, priority, items, channel }));
     view.delivery = {};
     view.shiftInfo = { shiftCode:'', cashierName:'', openingFloatCash:0, cashSalesToday:0, vietQrSalesToday:0,
       cardSalesToday:0, eWalletSalesToday:0, cashInDrawerExpected:0 };
@@ -88,7 +94,7 @@ const draftCommands = new Set(['addToCart','updateCartItem','removeCartItem','se
 const permissions = {
   addToCart: staff, updateCartItem: staff, removeCartItem: staff, setCartMeta: staff, clearCart: staff, holdCart: staff,
   restoreHeldCart: staff, deleteHeldCart: staff, checkoutActiveCart: staff, splitCheckout: staff,
-  bumpKdsTicket: kitchen, collectPickup: [...staff, 'BARISTA'], saveDelivery: staff,
+  bumpKdsTicket: kitchen, collectPickup: roles, notifyPickup: roles, setOrderPriority: roles, refundOrder: staff, openShift: staff, saveDelivery: staff,
   saveOffer: managers, saveCatalogItem: managers, setProductArchived: managers,
   updateRawMaterialMarketPrice: managers, createPurchaseOrderReceipt: managers, recordInventoryWasteOrStocktake: managers,
   updateIngredientProfile: managers, updateStaffPayroll: managers, toggleMenuItemOutOfStock: managers, closeShiftZReport: staff,
@@ -127,7 +133,29 @@ export async function createStore(database, bootstrapKey) {
   const first = async (sql, ...values) => (await run(sql, ...values)).rows[0];
   const snapshot = async () => {
     const saved = await first('SELECT revision,document FROM cafe_shop WHERE id=1');
-    if (saved) return { revision: Number(saved.revision), shop: JSON.parse(saved.document) };
+    if (saved) {
+      const shop = JSON.parse(saved.document);
+      if (!shop.shiftInfo.status) {
+        const existing = shop.completedOrders.filter(order => order.isSessionOrder);
+        if (!existing.length && !shop.kdsTickets.length) shop.shiftInfo = { ...shop.shiftInfo, status: 'CLOSED',
+          cashSalesToday: 0, vietQrSalesToday: 0, cardSalesToday: 0, eWalletSalesToday: 0,
+          refundsOrVoidsCount: 0, refundsOrVoidsAmount: 0, cashInDrawerExpected: 0, openingFloatCash: 0 };
+      }
+      const activeChips = new Set(shop.completedOrders.filter(order => ['PREPARING', 'READY'].includes(order.pickupStatus))
+        .map(order => order.buzzerNumber));
+      for (const order of [...shop.completedOrders].reverse()) {
+        const delivery = shop.delivery?.[order.id];
+        if (!order.isSessionOrder || order.pickupStatus || !['PREPARING', 'READY'].includes(delivery?.status)) continue;
+        const ticket = shop.kdsTickets.find(entry => entry.orderId === order.id);
+        const chip = Array.from({ length: shop.storeSettings?.chipCount || 30 }, (_, index) => index + 1)
+          .find(number => !activeChips.has(number));
+        if (!chip) continue;
+        activeChips.add(chip);
+        Object.assign(order, { buzzerNumber: chip, pickupStatus: delivery.status, estimatedReadyAt: (ticket?.createdAt || Date.now()) + 240000 });
+        if (ticket) Object.assign(ticket, { buzzerNumber: chip, estimatedReadyAt: order.estimatedReadyAt });
+      }
+      return { revision: Number(saved.revision), shop };
+    }
     const seed = (await model()).getState();
     seed.completedOrders = [];
     seed.kdsTickets = [];
@@ -241,21 +269,32 @@ export async function createStore(database, bootstrapKey) {
           if (!member) throw error('Khách thành viên đã thay đổi. Mở lại đơn.');
           active.sharedMember=publicMember(member);
         }
-        const accepted = { paymentMethod: opts.paymentMethod, operationId, source: actor.username, buzzerNumber: engine.pickupChipOptions().includes(opts.buzzerNumber) ? opts.buzzerNumber : null };
-        if (opts.buzzerNumber && !engine.pickupChipOptions().includes(opts.buzzerNumber)) throw error('Chip đã được máy khác nhận. Chọn lại chip.',409);
+        const accepted = { paymentMethod: opts.paymentMethod, operationId, source: actor.username,
+          paymentReference: /^[A-Z0-9 ]{3,32}$/.test(opts.paymentReference || '') ? opts.paymentReference : '',
+          buzzerNumber: engine.pickupChipOptions().includes(opts.buzzerNumber) ? opts.buzzerNumber : null };
+        if (!accepted.buzzerNumber) accepted.buzzerNumber = engine.pickupChipOptions()[0];
         if (name === 'splitCheckout') {
           const selected = new Set(Array.isArray(args[0]) ? args[0] : []);
           const items = active.items.filter(item => selected.has(item.uid));
           const sub = { ...active, voucherCode:'', manualDiscount:0, items };
           if (!items.length || engine.computeCartSummary(sub).grandTotalPayable !== opts.expectedTotal) throw error('Tổng tiền đã đổi. Kiểm tra lại đơn.',409);
           result = engine.checkoutCustomOrder(sub,accepted);
-          if (result) active.items=active.items.filter(item => !selected.has(item.uid));
+          if (result) {
+            active.items = active.items.filter(item => !selected.has(item.uid));
+            active.buzzerNumber = null;
+          }
         } else {
           if (engine.getActiveCartSummary().grandTotalPayable !== opts.expectedTotal) throw error('Tổng tiền đã đổi. Kiểm tra lại đơn.',409);
           result = engine.checkoutActiveCart(accepted);
         }
         if (!result) throw error(engine.getLastOrderError() || 'Chưa ghi được đơn.',409);
         result.loyaltySynced = Boolean(result.sharedMemberId);
+      } else if (name === 'openShift') {
+        result = engine.openShift(args[0], actor.username);
+      } else if (name === 'refundOrder') {
+        if (typeof args[2] !== 'boolean') throw error('Yêu cầu hoàn tiền không hợp lệ.');
+        if (args[2] && !managers.includes(actor.role)) throw error('Cần quyền quản lý để ghi nhận hoàn tiền.',403);
+        result = engine.refundOrder(args[0], args[1], args[2]);
       } else if (name === 'saveDelivery') {
         const patch = {};
         for (const field of ['status','partnerCode','recipient','phone','address','courier','note']) {
@@ -295,6 +334,22 @@ export async function createStore(database, bootstrapKey) {
         writes.push(statement(`INSERT INTO vip_credits SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM cafe_shop WHERE id=1 AND last_op=?)
           ON CONFLICT(order_id) DO NOTHING`,result.id,result.sharedMemberId,result.total,Math.floor(result.total/10000),created,operationId));
       }
+      if (['bumpKdsTicket','setOrderPriority','notifyPickup','collectPickup','refundOrder'].includes(name)) {
+        const order = name === 'bumpKdsTicket' ? shop.completedOrders.find(entry => entry.id === result.orderId) : result;
+        if (order) {
+          writes.push(statement(`UPDATE cafe_order_ledger SET chip=?,document=? WHERE id=? AND
+            EXISTS(SELECT 1 FROM cafe_shop WHERE id=1 AND last_op=?)`, order.buzzerNumber, JSON.stringify(order), order.id, operationId));
+          writes.push(statement(`INSERT INTO cafe_fulfillment_events SELECT ?,?,?,?,?,? WHERE
+            EXISTS(SELECT 1 FROM cafe_shop WHERE id=1 AND last_op=?) ON CONFLICT(id) DO NOTHING`,
+            operationId, order.id, actor.username, name, created, JSON.stringify({ status: order.pickupStatus,
+              priority: Boolean(order.priority), notifiedAt: order.pickupNotifiedAt, collectedAt: order.collectedAt }), operationId));
+          if (name === 'refundOrder' && order.refund.status === 'REFUNDED') {
+            writes.push(statement(`INSERT INTO cafe_refunds SELECT ?,?,?,?,?,? WHERE
+              EXISTS(SELECT 1 FROM cafe_shop WHERE id=1 AND last_op=?) ON CONFLICT(order_id) DO NOTHING`,
+              order.id, actor.username, created, order.total, order.paymentMethod, JSON.stringify(order.refund), operationId));
+          }
+        }
+      }
       const committed=await database.batch(writes);
       if (Number(committed[0].rowsAffected) === 1) return view({revision:revision+1,shop},actor);
     }
@@ -303,10 +358,16 @@ export async function createStore(database, bootstrapKey) {
 
   async function route(method, path, request, body, actor) {
     if (method === 'POST' && path === '/auth/login') return { status:200,data:await login(await body(),request) };
-    if (method === 'GET' && path === '/pickup') {
+    if (method === 'GET' && (path === '/pickup' || path === '/catalog')) {
       const { shop } = await snapshot();
-      return {status:200,data:{rows:shop.completedOrders.filter(order => ['PREPARING','READY'].includes(order.pickupStatus))
-        .map(({buzzerNumber,estimatedReadyAt,pickupStatus})=>({buzzerNumber,estimatedReadyAt,pickupStatus}))}};
+      if (path === '/pickup') return {status:200,data:{rows:shop.completedOrders.filter(order => ['PREPARING','READY'].includes(order.pickupStatus) && order.buzzerNumber)
+        .map(({buzzerNumber,estimatedReadyAt,pickupStatus,pickupNotifiedAt})=>({buzzerNumber,estimatedReadyAt,pickupStatus,pickupNotifiedAt}))}};
+      const { storeName, branchName, tagline } = shop.storeSettings || {};
+      const engine = await model(shop);
+      return {status:200,data:{ brand: { storeName, branchName, tagline },
+        menu: shop.menuItems.filter(item => !item.archived && !item.isOutOfStock)
+          .map(({ id, name, iconType, prices, photoUrl }) => ({ id, name, iconType, prices, photoUrl })),
+        offers: engine.publishedOffers().map(({ code, title, type, value, minOrder, endsOn }) => ({ code, title, type, value, minOrder, endsOn })) }};
     }
     if (!actor) throw error('Cần đăng nhập bằng tài khoản nhân viên.',401);
     if (method === 'POST' && path === '/auth/logout') {
@@ -342,5 +403,23 @@ export async function createStore(database, bootstrapKey) {
     throw error('Không tìm thấy thao tác.',404);
   }
 
-  return { route, authenticate };
+  async function displayDetails(actor, display) {
+    const { shop } = await snapshot();
+    const settings = shop.storeSettings || {};
+    const confirmed = display.phase === 'PAID' && shop.completedOrders.find(order => order.id === display.orderId && !order.refund);
+    if (display.phase === 'PAID' && !confirmed) throw error('Chưa tìm thấy đơn đã xác nhận.',409);
+    const draft = confirmed || (Object.hasOwn(shop.registers, actor.username) ? shop.registers[actor.username].cart : null);
+    const lines = Array.isArray(display.lineIds) ? new Set(display.lineIds) : null;
+    const items = draft?.items || [];
+    return {
+      bank: settings.bankBin || '', account: settings.bankAccount || '', owner: settings.bankOwner || '', bankName: settings.bankName || '',
+      ...(confirmed ? { total: confirmed.total, method: confirmed.paymentMethod, orderNumber: confirmed.orderNumber,
+        reference: confirmed.paymentReference || display.reference, buzzerNumber: confirmed.buzzerNumber,
+        estimatedReadyAt: confirmed.estimatedReadyAt } : {}),
+      items: (lines && !confirmed ? items.filter(item => lines.has(item.uid)) : items)
+        .slice(0, 50).map(({name, qty, size}) => ({name, qty, size}))
+    };
+  }
+
+  return { route, authenticate, displayDetails };
 }

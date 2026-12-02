@@ -12,12 +12,17 @@
   let lastError;
   let working = false;
   let actions;
+  const guestParams = new URLSearchParams(location.search);
+  const guestLive = () => guestParams.get('role') === 'customer' && guestParams.get('view') === 'guest' && guestParams.get('live') === '1';
   let publicRows = null;
+  let catalog = null;
+  let catalogMarker = '';
+  let catalogRefreshedAt = 0;
   let polling = false;
   let online = false;
   const mutationNames = [
     'addToCart','updateCartItem','removeCartItem','setCartMeta','clearCart','holdCart','restoreHeldCart','deleteHeldCart',
-    'checkoutActiveCart','bumpKdsTicket','collectPickup','saveDelivery','saveOffer','saveCatalogItem','setProductArchived',
+    'checkoutActiveCart','bumpKdsTicket','collectPickup','notifyPickup','setOrderPriority','refundOrder','openShift','saveDelivery','saveOffer','saveCatalogItem','setProductArchived',
     'updateRawMaterialMarketPrice','updateIngredientProfile','createPurchaseOrderReceipt','recordInventoryWasteOrStocktake','updateStaffPayroll',
     'toggleMenuItemOutOfStock','closeShiftZReport','saveStoreSettings','updateTaxConfig'
   ];
@@ -199,14 +204,24 @@
     } else if (!guest && sessionStorage.getItem('cafe-local-demo')!=='1') {
       openLogin();
     }
-    setInterval(async () => {
+    async function poll() {
       if (polling || document.hidden) return;
       if (!actor && !guest) return;
       polling=true;
       try {
         if (actor && !queued) await refresh();
-        if (guest && new URLSearchParams(location.search).get('live') === '1') {
-          publicRows=(await request('/pickup',{authenticated:false})).rows;
+        if (guestLive()) {
+          if (Date.now() - catalogRefreshedAt >= 10000) {
+            const next = await request('/catalog', { authenticated: false });
+            catalogRefreshedAt = Date.now();
+            const marker = JSON.stringify(next);
+            if (catalogMarker !== marker) {
+              catalog = next;
+              catalogMarker = marker;
+              actions.publicUpdate();
+            }
+          }
+          publicRows = (await request('/pickup', { authenticated: false })).rows;
           actions.pickup();
         }
       } catch (failure) {
@@ -220,7 +235,9 @@
           }
         }
       } finally { polling=false; }
-    }, 2500);
+    }
+    poll();
+    setInterval(poll, 2500);
   }
 
   async function renderAccounts() {
@@ -259,14 +276,14 @@
     } catch (failure) { body.textContent=failure.message; }
   }
 
-  async function splitCheckout(selected,expectedTotal) {
+  async function splitCheckout(selected, expectedTotal, buzzerNumber, paymentReference) {
     const id=crypto.randomUUID();
-    enqueue('splitCheckout',[selected,{paymentMethod:'CASH',expectedTotal}],id);
+    enqueue('splitCheckout',[selected,{paymentMethod:'CASH',expectedTotal,buzzerNumber,paymentReference}],id);
     await flush();
     return window.FnBDB.getState().completedOrders.find(order=>order.id==='ORD-'+id);
   }
 
   window.CafeCloud = { bind, renderAccounts, viewAllowed, tabAllowed, flush, splitCheckout,
     isActive:()=>working, actor:()=>actor, token:()=>token, endpoint,
-    request, publicPickupRows:()=>publicRows };
+    request, guestLive, publicCatalog:()=>catalog, publicPickupRows:()=>guestLive() ? publicRows || [] : null };
 })(window);
