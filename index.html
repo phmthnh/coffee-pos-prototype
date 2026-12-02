@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Quầy Cà Phê · POS &amp; Quản lý</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="workspace.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -20,14 +21,14 @@
             <span>Quầy Cà Phê</span>
           </div>
           <div class="brand-subtitle">
-            <span><span class="live-dot"></span> CN01 - Nguyễn Huệ Flagship</span>
+            <span><span class="live-dot"></span> CN01 · Nguyễn Huệ</span>
 
           </div>
         </div>
       </div>
 
       <!-- 4-Role Switcher -->
-      <nav class="role-switcher" aria-label="Bộ chuyển đổi 4 Vai trò">
+      <nav class="role-switcher" aria-label="Khu vực làm việc">
         <button type="button" class="role-tab-btn" data-role="staff" id="roleBtnStaff" onclick="window.switchRole && window.switchRole('staff')">
           <span>Bán hàng</span>
         </button>
@@ -51,7 +52,7 @@
           <span>Phím tắt</span>
         </button>
         <button type="button" class="util-btn" id="btnToggleTheme" onclick="window.toggleTheme && window.toggleTheme()" title="Chuyển chế độ Sáng / Tối">
-          <span id="themeIconText">☀️ Sáng/Tối</span>
+          <span id="themeIconText">Giao diện tối</span>
         </button>
         <button type="button" class="util-btn highlight" id="btnOpenFeedback" onclick="window.openModal && window.openModal('feedbackModal')" title="Gửi góp ý trải nghiệm bản thử nghiệm Web Prototype">
           <span>Góp ý</span>
@@ -101,62 +102,52 @@
         <div class="sub-panel active" id="staff-panel-pos">
           <div class="pos-grid-layout">
 
-            <!-- Column 1: Touch Categories (>=56px Height) -->
-            <aside class="pos-categories-col" id="posCategoriesList" aria-label="Danh mục thực đơn">
-              <button type="button" class="cat-touch-btn active" data-category="ALL" onclick="window.filterCategory && window.filterCategory('ALL')">
-                <span class="cat-touch-left"><span class="cat-icon">🔥</span><span>Tất cả</span></span>
-                <span class="cat-count" id="catCountAll">20</span>
-              </button>
-              <button type="button" class="cat-touch-btn" data-category="COFFEE" onclick="window.filterCategory && window.filterCategory('COFFEE')">
-                <span class="cat-touch-left"><span class="cat-icon">☕</span><span>Cà phê</span></span>
-                <span class="cat-count">6</span>
-              </button>
-              <button type="button" class="cat-touch-btn" data-category="TEA" onclick="window.filterCategory && window.filterCategory('TEA')">
-                <span class="cat-touch-left"><span class="cat-icon">🍵</span><span>Trà</span></span>
-                <span class="cat-count">5</span>
-              </button>
-              <button type="button" class="cat-touch-btn" data-category="FREEZE" onclick="window.filterCategory && window.filterCategory('FREEZE')">
-                <span class="cat-touch-left"><span class="cat-icon">🧊</span><span>Freeze</span></span>
-                <span class="cat-count">4</span>
-              </button>
-              <button type="button" class="cat-touch-btn" data-category="PASTRY" onclick="window.filterCategory && window.filterCategory('PASTRY')">
-                <span class="cat-touch-left"><span class="cat-icon">🥐</span><span>Bánh</span></span>
-                <span class="cat-count">5</span>
-              </button>
-              <div style="margin-top:auto; padding-top:12px; border-top:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:8px;">
-                <button type="button" class="btn-touch btn-outline" style="width:100%; justify-content:space-between;" onclick="window.triggerOpenCashDrawer && window.triggerOpenCashDrawer()">
-                  <span>Mở két</span>
-                  <span class="kbd-badge">F11</span>
-                </button>
-                <button type="button" class="btn-touch btn-outline" style="width:100%; justify-content:space-between;" onclick="window.reprintLastReceipt && window.reprintLastReceipt()">
-                  <span>In lại phiếu</span>
-                </button>
-              </div>
-            </aside>
-
-            <!-- Column 2: Instant Search + Product Touch Grid -->
-            <section class="pos-center-col">
+            <section class="pos-center-col" aria-labelledby="posMenuHeading">
+              <header class="pos-menu-head">
+                <h1 id="posMenuHeading">Thực đơn</h1>
+                <div class="pos-quick-tools" aria-label="Công cụ tại quầy">
+                  <button type="button" class="util-btn" onclick="window.triggerOpenCashDrawer()">Mở két <kbd class="kbd-badge">F11</kbd></button>
+                  <button type="button" class="util-btn" onclick="window.reprintLastReceipt()">In lại phiếu</button>
+                </div>
+              </header>
               <div class="pos-search-toolbar">
                 <div class="search-input-wrap">
-                  <span class="search-icon">🔍</span>
-                  <input
-                    type="text"
-                    id="posSearchInput"
-                    class="search-input"
-                    placeholder="Tìm theo tên món hoặc mã SKU"
-                    autocomplete="off"
-                  />
-                  <div class="search-hotkey-hint">
-                    <span class="kbd-badge">F1</span>
-                    <span class="kbd-badge">Enter</span>
-                  </div>
+                  <span class="pos-search-icon" aria-hidden="true"></span>
+                  <input type="search" id="posSearchInput" class="search-input" placeholder="Tìm tên món hoặc SKU"
+                    aria-label="Tìm tên món hoặc SKU" autocomplete="off" />
+                  <kbd class="kbd-badge pos-search-key">F1</kbd>
                 </div>
+              </div>
+              <nav class="pos-categories-col" id="posCategoriesList" aria-label="Danh mục thực đơn">
+                <button type="button" class="cat-touch-btn active" data-category="ALL" onclick="window.filterCategory('ALL')">
+                  <span>Tất cả món</span><small><span class="cat-count" id="catCountAll"></span> món</small>
+                </button>
+                <button type="button" class="cat-touch-btn" data-category="COFFEE" onclick="window.filterCategory('COFFEE')">
+                  <span>Cà phê</span><small><span class="cat-count"></span> món</small>
+                </button>
+                <button type="button" class="cat-touch-btn" data-category="TEA" onclick="window.filterCategory('TEA')">
+                  <span>Trà</span><small><span class="cat-count"></span> món</small>
+                </button>
+                <button type="button" class="cat-touch-btn" data-category="FREEZE" onclick="window.filterCategory('FREEZE')">
+                  <span>Đá xay</span><small><span class="cat-count"></span> món</small>
+                </button>
+                <button type="button" class="cat-touch-btn" data-category="PASTRY" onclick="window.filterCategory('PASTRY')">
+                  <span>Bánh</span><small><span class="cat-count"></span> món</small>
+                </button>
+              </nav>
+              <div class="pos-menu-scroll"><div class="pos-items-grid" id="posMenuGrid"></div></div>
+            </section>
 
-                <!-- Channel Selector (F3) -->
-                <div class="channel-pill-group" id="posChannelGroup" title="Phím tắt F3 để chuyển nhanh hình thức đơn">
+            <!-- Column 3: Active Order Ticket, Inline Modifiers & Fast Checkout -->
+            <aside class="pos-ticket-col" aria-label="Giỏ hàng & Thanh toán">
+              <div class="ticket-header">
+                <div class="order-heading">
+                  <h2>Đơn đang mở</h2>
+                  <span class="order-number mono" id="currentOrderCode"></span>
+                </div>
+                <div class="channel-pill-group" id="posChannelGroup" role="group" aria-label="Hình thức phục vụ" title="Phím tắt F3 để chuyển nhanh hình thức đơn">
                   <button type="button" class="channel-pill-btn active" data-channel="DINE_IN" onclick="window.setOrderChannel && window.setOrderChannel('DINE_IN')">
                     <span>Tại quán</span>
-                    <span class="kbd-badge">F3</span>
                   </button>
                   <button type="button" class="channel-pill-btn" data-channel="TAKEAWAY" onclick="window.setOrderChannel && window.setOrderChannel('TAKEAWAY')">
                     <span>Mang đi</span>
@@ -168,87 +159,20 @@
                     <span>ShopeeFood</span>
                   </button>
                 </div>
+                <div class="order-context">
+                  <button type="button" class="table-select-btn" id="btnPickTable" onclick="window.switchStaffTab('tables')">
+                    <small>Vị trí</small><strong id="selectedTableText"></strong>
+                  </button>
+                  <button type="button" class="table-select-btn" id="btnPickBuzzer" onclick="window.cycleBuzzerNumber()" title="Đổi số thẻ rung">
+                    <small>Thẻ rung</small><strong>#<span id="selectedBuzzerText"></span></strong>
+                  </button>
+                </div>
+                <button type="button" class="member-crm-bar" id="memberCrmBar" onclick="window.openMemberLookupModal()">
+                  <span><strong id="activeMemberName"></strong><small id="activeMemberTier"></small></span>
+                  <kbd class="kbd-badge">F2</kbd>
+                </button>
               </div>
-
-              <!-- Menu Grid (Pre-populated & dynamically hydrated by app.js) -->
-              <div class="pos-menu-scroll">
-                <div class="pos-items-grid" id="posMenuGrid">
-
-                </div>
-              </div>
-            </section>
-
-            <!-- Column 3: Active Order Ticket, Inline Modifiers & Fast Checkout -->
-            <aside class="pos-ticket-col" aria-label="Giỏ hàng & Thanh toán">
-              <div class="ticket-header">
-                <div class="ticket-meta-row">
-                  <div class="ticket-id-badge">
-                    <span>🧾 Đơn: <span id="currentOrderCode">#HD-1042</span></span>
-                    <span class="status-pill info" id="currentChannelBadge">Tại Quán</span>
-                  </div>
-                  <div style="display:flex; gap:6px;">
-                    <button type="button" class="table-select-btn" id="btnPickTable" onclick="window.switchStaffTab && window.switchStaffTab('tables')">
-                      <span>🪑 <span id="selectedTableText">Bàn 08</span></span>
-                      <span class="kbd-badge">F4</span>
-                    </button>
-                    <button type="button" class="table-select-btn" id="btnPickBuzzer" onclick="window.cycleBuzzerNumber && window.cycleBuzzerNumber()" title="Chọn số thẻ rung báo khách (Buzzer)">
-                      <span>🔔 Rung #<span id="selectedBuzzerText">12</span></span>
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Member Loyalty CRM Bar (F2) -->
-                <div class="member-crm-bar" id="memberCrmBar" onclick="window.openMemberLookupModal && window.openMemberLookupModal()">
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <span style="font-size:18px;">👑</span>
-                    <div>
-                      <div style="font-weight:700; font-size:13px;" id="activeMemberName">Nguyễn Văn Minh (0909.123.456)</div>
-                      <div style="font-size:11px; color:var(--brand-accent);" id="activeMemberTier">Hạng VÀNG ★ • 1,250 Beans • Giảm 20.000đ</div>
-                    </div>
-                  </div>
-                  <span class="kbd-badge">F2</span>
-                </div>
-              </div>
-
-              <!-- Cart Items Scroll Area -->
-              <div class="ticket-items-scroll" id="posCartItemsList">
-                <!-- Populated dynamically by app.js; fallback initial items shown -->
-                <div class="cart-item-card selected">
-                  <div class="cart-item-main">
-                    <div class="cart-item-title-group">
-                      <div class="cart-item-name">
-                        <span>1. Trà Sen Vàng</span>
-                        <span class="cart-size-pill">Size L</span>
-                      </div>
-                      <div class="cart-item-mods">50% Đường • Ít đá • +Hạt sen (+10k)</div>
-                    </div>
-                    <div class="cart-qty-controls">
-                      <button type="button" class="qty-touch-btn">−</button>
-                      <span class="qty-num">1</span>
-                      <button type="button" class="qty-touch-btn">+</button>
-                    </div>
-                    <div class="cart-item-price">75.000đ</div>
-                  </div>
-                </div>
-
-                <div class="cart-item-card">
-                  <div class="cart-item-main">
-                    <div class="cart-item-title-group">
-                      <div class="cart-item-name">
-                        <span>2. Phin Sữa Đá</span>
-                        <span class="cart-size-pill">Size M</span>
-                      </div>
-                      <div class="cart-item-mods">100% Đường • Đá bình thường</div>
-                    </div>
-                    <div class="cart-qty-controls">
-                      <button type="button" class="qty-touch-btn">−</button>
-                      <span class="qty-num">1</span>
-                      <button type="button" class="qty-touch-btn">+</button>
-                    </div>
-                    <div class="cart-item-price">39.000đ</div>
-                  </div>
-                </div>
-              </div>
+              <div class="ticket-items-scroll" id="posCartItemsList"></div>
 
               <!-- Ticket Footer: Quick Modifiers / Smart Cash / Checkout CTAs -->
               <div class="ticket-footer">
@@ -260,19 +184,19 @@
                 <!-- Order Function Actions (Voucher F6, Split F7, Hold F8, Clear) -->
                 <div class="ticket-quick-actions">
                   <button type="button" class="ticket-util-btn" id="btnVoucherF6" onclick="window.openVoucherModal && window.openVoucherModal()">
-                    <span>🎁 Voucher</span>
+                    <span>Voucher</span>
                     <span class="kbd-badge">F6</span>
                   </button>
                   <button type="button" class="ticket-util-btn" id="btnSplitBillF7" onclick="window.openSplitBillModal && window.openSplitBillModal()">
-                    <span>✂️ Tách Bill</span>
+                    <span>Tách đơn</span>
                     <span class="kbd-badge">F7</span>
                   </button>
                   <button type="button" class="ticket-util-btn" id="btnHoldOrderF8" onclick="window.holdCurrentOrder && window.holdCurrentOrder()">
-                    <span>⏸️ Lưu Tạm</span>
+                    <span>Lưu tạm</span>
                     <span class="kbd-badge">F8</span>
                   </button>
                   <button type="button" class="ticket-util-btn" id="btnClearCart" onclick="window.clearCurrentCart && window.clearCurrentCart()" style="color:var(--status-danger);">
-                    <span>🗑️ Hủy Đơn</span>
+                    <span>Hủy đơn</span>
                     <span class="kbd-badge">Esc</span>
                   </button>
                 </div>
@@ -292,7 +216,7 @@
                     <span class="mono" id="cartTaxAmountText">6.963đ</span>
                   </div>
                   <div class="summary-total-line">
-                    <span>TỔNG THANH TOÁN</span>
+                    <span>Tổng thanh toán</span>
                     <span class="summary-total-amount" id="cartGrandTotalText">94.000đ</span>
                   </div>
                 </div>
@@ -487,45 +411,64 @@
            ROLE 3: NGƯỜI QUẢN LÝ CỬA HÀNG (STORE MANAGER ERP & DYNAMIC P&L)
            ================================================================== -->
       <section class="role-view" id="view-manager" data-role-view="manager">
-        <div class="sub-nav-bar">
-          <div class="sub-tabs">
+        <aside class="sub-nav-bar backoffice-nav">
+          <h2>Quản lý cửa hàng</h2>
+          <nav class="sub-tabs" aria-label="Quản lý cửa hàng">
             <button type="button" class="sub-tab-btn active" data-mgr-tab="dashboard" onclick="window.switchManagerTab && window.switchManagerTab('dashboard')">
-              <span>Tổng quan</span>
+              <span class="nav-symbol" aria-hidden="true">▦</span><span>Tổng quan</span>
             </button>
             <button type="button" class="sub-tab-btn" data-mgr-tab="market-bom" onclick="window.switchManagerTab && window.switchManagerTab('market-bom')">
-              <span>Giá &amp; định lượng</span>
+              <span class="nav-symbol" aria-hidden="true">◈</span><span>Giá &amp; định lượng</span>
               <span class="status-pill danger" id="mgrPriceCreepBadge">2 Cảnh báo giá</span>
             </button>
             <button type="button" class="sub-tab-btn" data-mgr-tab="inventory" onclick="window.switchManagerTab && window.switchManagerTab('inventory')">
-              <span>Kho</span>
+              <span class="nav-symbol" aria-hidden="true">▤</span><span>Kho</span>
             </button>
             <button type="button" class="sub-tab-btn" data-mgr-tab="payroll" onclick="window.switchManagerTab && window.switchManagerTab('payroll')">
-              <span>Nhân sự</span>
+              <span class="nav-symbol" aria-hidden="true">⊙</span><span>Nhân sự</span>
             </button>
             <button type="button" class="sub-tab-btn" data-mgr-tab="pnl" onclick="window.switchManagerTab && window.switchManagerTab('pnl')">
-              <span>Báo cáo</span>
+              <span class="nav-symbol" aria-hidden="true">▥</span><span>Báo cáo</span>
             </button>
-          </div>
-          <div style="display:flex; gap:8px;">
+          </nav>
+          <div class="backoffice-nav-action">
             <button type="button" class="btn-touch btn-accent" onclick="window.openMarketQuote && window.openMarketQuote()" title="Ghi nhận giá theo báo giá nhà cung cấp">
               <span>Nhập báo giá</span>
             </button>
           </div>
-        </div>
+        </aside>
+        <header class="backoffice-heading">
+          <h1 id="managerPageHeading">Tổng quan bán hàng</h1>
+        </header>
 
         <!-- MANAGER SUB-PANEL 3A: REALTIME OPERATIONAL DASHBOARD -->
         <div class="sub-panel active" id="mgr-panel-dashboard">
-          <div class="erp-scroll-page">
+          <div class="erp-scroll-page dashboard-page">
+            <div class="ledger-metrics dashboard-metrics" id="dashboardSales"></div>
+            <div class="dashboard-content">
+              <section class="erp-card channel-card">
+                <header class="erp-card-header"><h2 class="erp-card-title">Doanh thu theo kênh</h2></header>
+                <div class="channel-bars" id="dashboardChannels"></div>
+              </section>
+              <section class="erp-card channel-card">
+                <header class="erp-card-header"><h2 class="erp-card-title">Đối soát theo kênh</h2></header>
+                <div class="erp-table-wrap">
+                  <table class="erp-table">
+                    <thead><tr><th>Kênh</th><th>Số đơn</th><th>Tổng thu</th><th>Phí kênh</th></tr></thead>
+                    <tbody id="mgrChannelMixBody"></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
             <section class="erp-card ledger-card">
-              <div class="erp-card-header">
-                <div><h2 class="erp-card-title">Tổng quan bán hàng</h2><p>Số liệu từ sổ bán hàng trên thiết bị này.</p></div>
+              <header class="erp-card-header">
+                <h2 class="erp-card-title">Đơn mới ghi nhận</h2>
                 <button type="button" class="btn-touch btn-outline" onclick="window.switchManagerTab('pnl')">Mở sổ bán hàng</button>
-              </div>
-              <div class="ledger-metrics" id="dashboardSales"></div>
+              </header>
               <div class="erp-table-wrap">
                 <table class="erp-table">
-                  <thead><tr><th>Kênh bán</th><th>Số đơn</th><th>Tổng thu</th><th>Phí kênh</th></tr></thead>
-                  <tbody id="mgrChannelMixBody"></tbody>
+                  <thead><tr><th>Đơn</th><th>Thời gian</th><th>Kênh bán</th><th>Tổng thu</th></tr></thead>
+                  <tbody id="dashboardRecentOrders"></tbody>
                 </table>
               </div>
             </section>
@@ -749,27 +692,31 @@
            ROLE 4: NGƯỜI QUẢN TRỊ HỆ THỐNG (SYSTEM ADMIN: RBAC, SYNC, AUDIT, TAX)
            ================================================================== -->
       <section class="role-view" id="view-admin" data-role-view="admin">
-        <div class="sub-nav-bar">
-          <div class="sub-tabs">
+        <aside class="sub-nav-bar backoffice-nav">
+          <h2>Quản trị hệ thống</h2>
+          <nav class="sub-tabs" aria-label="Quản trị hệ thống">
             <button type="button" class="sub-tab-btn active" data-admin-tab="rbac" onclick="window.switchAdminTab && window.switchAdminTab('rbac')">
-              <span>Phân quyền thử nghiệm</span>
+              <span class="nav-symbol" aria-hidden="true">◇</span><span>Phân quyền thử nghiệm</span>
             </button>
             <button type="button" class="sub-tab-btn" data-admin-tab="sync" onclick="window.switchAdminTab && window.switchAdminTab('sync')">
-              <span>Cơ sở dữ liệu</span>
+              <span class="nav-symbol" aria-hidden="true">▤</span><span>Cơ sở dữ liệu</span>
             </button>
             <button type="button" class="sub-tab-btn" data-admin-tab="audit" onclick="window.switchAdminTab && window.switchAdminTab('audit')">
-              <span>Nhật ký</span>
+              <span class="nav-symbol" aria-hidden="true">≡</span><span>Nhật ký</span>
             </button>
             <button type="button" class="sub-tab-btn" data-admin-tab="taxconfig" onclick="window.switchAdminTab && window.switchAdminTab('taxconfig')">
-              <span>Cấu hình mô phỏng</span>
+              <span class="nav-symbol" aria-hidden="true">⚙</span><span>Cấu hình mô phỏng</span>
             </button>
-          </div>
-          <div style="display:flex; gap:8px;">
+          </nav>
+          <div class="backoffice-nav-action">
             <button type="button" class="btn-touch btn-outline" style="color:var(--status-danger);" onclick="window.resetAllPrototypeData && window.resetAllPrototypeData()">
               <span>Đặt lại dữ liệu thử nghiệm</span>
             </button>
           </div>
-        </div>
+        </aside>
+        <header class="backoffice-heading">
+          <h1 id="adminPageHeading">Phân quyền thử nghiệm</h1>
+        </header>
 
         <!-- ADMIN SUB-PANEL 4A: RBAC PERMISSION MATRIX -->
         <div class="sub-panel active" id="admin-panel-rbac">
@@ -777,10 +724,10 @@
             <div class="erp-card">
               <div class="erp-card-header">
                 <div>
-                  <h3 class="erp-card-title">🔐 MA TRẬN PHÂN QUYỀN CHI TIẾT (ROLE-BASED ACCESS CONTROL - RBAC)</h3>
-                  <p style="font-size:12px; color:var(--text-secondary);">Thử bật/tắt quyền <strong>"Thu ngân tự xóa/hủy món không cần PIN Quản lý"</strong>: Khi khóa (🔒), Thu ngân xóa món trên POS sẽ bắt buộc nhập <strong>Mã PIN Quản lý (`1234`)</strong>!</p>
+                  <h3 class="erp-card-title">Ma trận phân quyền</h3>
+                  <p style="font-size:12px; color:var(--text-secondary);">Bật hoặc tắt quyền cho từng vai trò trong bản thử nghiệm.</p>
                 </div>
-                <span class="status-pill warning">Mã PIN Quản Lý Mặc Định: 1234</span>
+                <span class="status-pill warning">PIN thử nghiệm 1234</span>
               </div>
               <div class="erp-table-wrap">
                 <table class="erp-table">

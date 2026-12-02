@@ -54,11 +54,17 @@
     PASTRY: 'bakery'
   };
 
-  const CATEGORY_ICONS = {
-    coffee: '☕',
-    tea: '🍵',
-    freeze: '🧊',
-    bakery: '🥐'
+  const CATEGORY_LABELS = {
+    ALL: 'Tất cả', COFFEE: 'Cà phê', TEA: 'Trà', FREEZE: 'Đá xay', PASTRY: 'Bánh'
+  };
+
+  const MANAGER_HEADINGS = {
+    dashboard: 'Tổng quan bán hàng', 'market-bom': 'Giá & định lượng', inventory: 'Kho nguyên liệu',
+    payroll: 'Nhân sự', pnl: 'Báo cáo bán hàng'
+  };
+
+  const ADMIN_HEADINGS = {
+    rbac: 'Phân quyền thử nghiệm', sync: 'Cơ sở dữ liệu', audit: 'Nhật ký hệ thống', taxconfig: 'Cấu hình mô phỏng'
   };
 
   // ============================================================================
@@ -66,6 +72,12 @@
   // ============================================================================
   function $(id) {
     return document.getElementById(id);
+  }
+
+  function menuPhoto(itemId, cssClass) {
+    if (!/^MN-(0[1-9]|1[0-9]|2[0-2])$/.test(itemId)) return '';
+    return '<img class="' + cssClass + '" src="assets/menu/' + itemId.toLowerCase() +
+      '.webp" width="256" height="256" alt="" decoding="async" loading="lazy" />';
   }
 
   function escapeHtml(str) {
@@ -144,7 +156,9 @@
   function applyRoleUiSwitch(role) {
     uiState.activeRole = role;
     document.querySelectorAll('.role-tab-btn').forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-role') === role);
+      const active = btn.dataset.role === role;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active);
     });
     document.querySelectorAll('.role-view').forEach(function (sec) {
       sec.classList.toggle('active', sec.getAttribute('data-role-view') === role);
@@ -205,8 +219,11 @@
 
   function activateManagerTabInternal(tab) {
     uiState.activeManagerTab = tab;
+    $('managerPageHeading').textContent = MANAGER_HEADINGS[tab];
     document.querySelectorAll('[data-mgr-tab]').forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-mgr-tab') === tab);
+      const active = btn.dataset.mgrTab === tab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active);
     });
     ['dashboard', 'market-bom', 'inventory', 'payroll', 'pnl'].forEach(function (t) {
       const panel = $('mgr-panel-' + t);
@@ -217,8 +234,11 @@
 
   window.switchAdminTab = function (tab) {
     uiState.activeAdminTab = tab;
+    $('adminPageHeading').textContent = ADMIN_HEADINGS[tab];
     document.querySelectorAll('[data-admin-tab]').forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-admin-tab') === tab);
+      const active = btn.dataset.adminTab === tab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active);
     });
     ['rbac', 'sync', 'audit', 'taxconfig'].forEach(function (t) {
       const panel = $('admin-panel-' + t);
@@ -247,9 +267,8 @@
     html.setAttribute('data-theme', next);
     const label = $('themeIconText');
     if (label) {
-      label.textContent = next === 'dark' ? '☀️ Sáng/Tối' : '🌙 Giao Diện Tối';
+      label.textContent = next === 'dark' ? 'Giao diện sáng' : 'Giao diện tối';
     }
-    showToast('Đã chuyển giao diện', 'Chế độ hiển thị: ' + (next === 'dark' ? 'Dark Espresso (Chống chói quầy Bar)' : 'Light Daylight (Sáng rõ văn phòng)'), 'info');
   };
 
   window.openDualWindow = function () {
@@ -327,9 +346,6 @@
 
   window.filterCategory = function (catCode) {
     uiState.selectedCategory = catCode || 'ALL';
-    document.querySelectorAll('#posCategoriesList .cat-touch-btn').forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-category') === uiState.selectedCategory);
-    });
     renderPosCategoriesAndMenu();
   };
 
@@ -369,11 +385,15 @@
       if (countSpan && counts[cat] !== undefined) {
         countSpan.textContent = String(counts[cat]);
       }
-      btn.classList.toggle('active', cat === uiState.selectedCategory);
+      const active = cat === uiState.selectedCategory;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active);
     });
 
     document.querySelectorAll('#posChannelGroup .channel-pill-btn').forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-channel') === activeChannel);
+      const active = btn.dataset.channel === activeChannel;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active);
     });
 
     const targetIconType = CATEGORY_MAP[uiState.selectedCategory];
@@ -404,15 +424,17 @@
     }
 
     grid.innerHTML = filtered.map(function (item) {
-      const icon = CATEGORY_ICONS[item.iconType] || '☕';
       const price = Math.min(...Object.values(item.prices));
       return `
         <article class="product-touch-card${item.isOutOfStock ? ' sold-out' : ''}"
           data-product-id="${escapeHtml(item.id)}" oncontextmenu="window.onProductCardContextMenu(event, '${item.id}')">
           <button type="button" class="product-select" onclick="window.quickAddProduct('${item.id}', 'M')" ${item.isOutOfStock ? 'disabled' : ''}>
-            <span class="product-avatar" aria-hidden="true">${icon}</span>
-            <span class="product-title">${escapeHtml(item.name)}</span>
-            <span class="product-price-range">${item.isOutOfStock ? 'Hết hàng' : (item.iconType === 'bakery' ? '' : 'Từ ') + formatVND(price)}</span>
+            <span class="product-media">${menuPhoto(item.id, 'menu-photo')}</span>
+            <span class="product-copy">
+              <span class="product-title">${escapeHtml(item.name)}</span>
+              <span class="product-price-range">${item.isOutOfStock ? 'Hết hàng' : (item.iconType === 'bakery' ? '' : 'Từ ') + formatVND(price)}</span>
+            </span>
+            <span class="product-add" aria-hidden="true">+</span>
           </button>
           <button type="button" class="product-actions" aria-label="Thao tác món ${escapeHtml(item.name)}"
             onclick="window.openTouchContextMenuForButton(event, 'PRODUCT', '${item.id}')">⋯</button>
@@ -533,15 +555,6 @@
     const orderCodeEl = $('currentOrderCode');
     if (orderCodeEl) orderCodeEl.textContent = cart.orderNumber || '#093';
 
-    const channelMap = {
-      DINE_IN: 'Tại Quán',
-      TAKEAWAY: 'Mang Đi',
-      GRABFOOD: 'GrabFood 22%',
-      SHOPEEFOOD: 'ShopeeFood 20%'
-    };
-    const chBadge = $('currentChannelBadge');
-    if (chBadge) chBadge.textContent = channelMap[cart.channel] || cart.channel;
-
     const tblText = $('selectedTableText');
     if (tblText) tblText.textContent = cart.channel === 'DINE_IN' ? cart.tableName || 'Tại quầy' : 'Không dùng bàn';
 
@@ -571,8 +584,9 @@
       return `<div class="cart-item-card" oncontextmenu="window.onCartItemContextMenu(event, '${item.uid}')">
         <div class="cart-item-main">
           <button type="button" class="cart-edit" onclick="window.selectCartItem('${item.uid}')">
-            <strong>${escapeHtml(item.name)}</strong>
-            <span>${escapeHtml(itemModifiers(item))}</span>
+            ${menuPhoto(item.itemId, 'order-photo')}
+            <span class="order-item-copy"><strong>${escapeHtml(item.name)}</strong>
+            <span>${escapeHtml(itemModifiers(item))}</span></span>
           </button>
           <div class="cart-qty-controls">
             <button type="button" class="qty-touch-btn" aria-label="Giảm số lượng" onclick="window.adjustCartItemQty('${item.uid}', -1)">−</button>
@@ -583,7 +597,7 @@
           <button type="button" class="qty-touch-btn" aria-label="Thao tác món" onclick="window.openTouchContextMenuForButton(event, 'CART', '${item.uid}')">⋯</button>
         </div>
       </div>`;
-    }).join('') || '<p class="cart-empty">Giỏ hàng trống. Chọn món để bắt đầu.</p>';
+    }).join('') || '<div class="cart-empty"><strong>Chưa có món</strong><span>Chọn món từ thực đơn để tạo đơn.</span></div>';
 
     // Smart Cash Denominations
     const totalPay = summary.grandTotalPayable;
@@ -1594,17 +1608,16 @@
     $('cfdMemberPoints').textContent = totalDiscount ? 'Ưu đãi ' + formatVND(totalDiscount) : '';
     $('qrLoyaltyStatusText').textContent = uiState.qrMember
       ? uiState.qrMember.name + ' · Ưu đãi ' + uiState.qrMember.discountPct + '%' : '';
-    const categories = { ALL: 'Tất cả', COFFEE: 'Cà phê', TEA: 'Trà', FREEZE: 'Freeze', PASTRY: 'Bánh' };
     const icon = CATEGORY_MAP[uiState.qrSelectedCategory];
     const menu = st.menuItems.filter(item => !item.isOutOfStock && (!icon || icon === item.iconType));
     $('qrMobileMenuContainer').innerHTML = `
       <nav class="customer-categories" aria-label="Danh mục thực đơn">
-      ${Object.entries(categories).map(([key, label]) => `<button type="button"
+      ${Object.entries(CATEGORY_LABELS).map(([key, label]) => `<button type="button"
         aria-pressed="${uiState.qrSelectedCategory === key}" onclick="window.setQrCategoryFilter('${key}')">${label}</button>`).join('')}
       </nav>
       <div class="customer-menu-grid">
       ${menu.map(item => `<button type="button" class="customer-menu-item" onclick="window.openQrCustomizeModal('${item.id}')">
-        <span class="customer-item-icon" aria-hidden="true">${CATEGORY_ICONS[item.iconType]}</span>
+        <span class="customer-item-media">${menuPhoto(item.id, 'menu-photo')}</span>
         <span><strong>${escapeHtml(item.name)}</strong><small>${item.iconType === 'bakery' ? '' : 'Từ '}${formatVND(Math.min(...Object.values(item.prices)))}</small></span>
         <span class="customer-item-add" aria-hidden="true">+</span>
       </button>`).join('') || '<p>Danh mục này hiện chưa có món.</p>'}
@@ -1777,18 +1790,37 @@
       ['Món đã bán', totals.items],
       ['Giá vốn WAC', formatVND(totals.accounting_cogs)]
     ].map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join('');
-    $('mgrChannelMixBody').innerHTML = window.FnBDB.getState().modifiers.channels.map(channel => {
+    const channels = window.FnBDB.getState().modifiers.channels.map(channel => {
       const sales = orders.filter(order => order.channel === channel.code);
-      return `<tr><td>${escapeHtml(channel.label.split(' (')[0])}</td><td>${sales.length}</td>
-        <td>${formatVND(sales.reduce((sum, order) => sum + order.total, 0))}</td>
-        <td>${formatVND(sales.reduce((sum, order) => sum + order.channel_fee, 0))}</td></tr>`;
-    }).join('');
+      return {
+        name: channel.label.split(' (')[0],
+        count: sales.length,
+        total: sales.reduce((sum, order) => sum + order.total, 0),
+        fees: sales.reduce((sum, order) => sum + order.channel_fee, 0)
+      };
+    });
+    const max = Math.max(1, ...channels.map(channel => channel.total));
+    $('dashboardChannels').innerHTML = channels.map(channel => `
+      <div class="channel-bar">
+        <span>${escapeHtml(channel.name)}</span><strong>${formatVND(channel.total)}</strong>
+        <div class="channel-bar-track" aria-hidden="true"><span style="width:${channel.total / max * 100}%"></span></div>
+      </div>`).join('');
+    $('mgrChannelMixBody').innerHTML = channels.map(channel => `
+      <tr><td>${escapeHtml(channel.name)}</td><td>${channel.count}</td>
+      <td>${formatVND(channel.total)}</td><td>${formatVND(channel.fees)}</td></tr>`).join('');
+    $('dashboardRecentOrders').innerHTML = orders.slice(0, 5).map(order => `
+      <tr><td>${escapeHtml(order.order_number)}</td><td>${escapeHtml(order.created_at)}</td>
+        <td>${escapeHtml(order.service_location)}</td><td>${formatVND(order.total)}</td></tr>`).join('')
+      || '<tr><td colspan="4">Chưa có đơn ghi nhận.</td></tr>';
   }
 
   function renderMarketPriceAndBomPanel() {
     const st = window.FnBDB.getState();
     const inv = window.FnBDB.getInventoryAndMarketAnalysis();
-    $('mgrPriceCreepBadge').textContent = inv.summary.priceCreepCount + ' cảnh báo giá';
+    const priceAlert = $('mgrPriceCreepBadge');
+    priceAlert.textContent = inv.summary.priceCreepCount + ' cảnh báo giá';
+    priceAlert.title = priceAlert.textContent;
+    priceAlert.dataset.hasAlerts = String(inv.summary.priceCreepCount > 0);
 
     const mktBody = $('marketPriceTableBody');
     if (mktBody) {
