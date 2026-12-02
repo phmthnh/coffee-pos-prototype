@@ -20,6 +20,7 @@
     selectedCategory: 'ALL',      // 'ALL' | 'COFFEE' | 'TEA' | 'FREEZE' | 'PASTRY'
     qrSelectedCategory: 'ALL',    // 'ALL' | 'COFFEE' | 'TEA' | 'FREEZE' | 'PASTRY'
     searchQuery: '',
+    historyPage: 0,
     selectedCartUid: null,
     customerTab: 'menu',
     editor: null,
@@ -214,7 +215,7 @@
     document.querySelectorAll('[data-staff-tab]').forEach(function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-staff-tab') === tab);
     });
-    ['pos', 'pickup', 'kds', 'delivery', 'zreport'].forEach(function (t) {
+    ['pos', 'pickup', 'kds', 'delivery', 'history', 'zreport'].forEach(function (t) {
       const panel = $('staff-panel-' + t);
       if (panel) panel.classList.toggle('active', t === tab);
     });
@@ -293,8 +294,16 @@
     }
   };
 
-  window.openDualWindow = function () {
-    window.open(operations.counterUrl(), 'quay-ca-phe-customer');
+  window.openDualWindow = async function () {
+    const screen = window.open('', 'quay-ca-phe-customer');
+    if (!screen) return showToast('Trình duyệt đã chặn cửa sổ', 'Cho phép mở cửa sổ để hiển thị màn hình quầy.', 'warning');
+    try {
+      window.CafeCloud.isolateGuestWindow(screen);
+      screen.location.href = await operations.counterUrl();
+    } catch (error) {
+      if (screen.location.href === 'about:blank') screen.close();
+      showToast('Chưa mở được màn hình quầy', error.message, 'warning');
+    }
   };
 
   window.openGeneralSettings = function () {
@@ -375,6 +384,47 @@
     renderKdsWorkspace();
     renderZReportPanel();
     operations.renderDelivery();
+    renderOrderHistory();
+  }
+
+  const historyStatuses = {
+    PREPARING: 'Đang pha', READY: 'Chờ nhận', COLLECTED: 'Đã giao', PAID: 'Đã thanh toán',
+    REFUND_PENDING: 'Đã hủy · Chờ hoàn tiền', REFUNDED: 'Đã hoàn tiền'
+  };
+  const historyPageSize = 20;
+
+  function renderOrderHistory() {
+    if (uiState.activeRole !== 'staff' || uiState.activeStaffTab !== 'history' || !window.CafeCloud.tabAllowed('history')) return;
+    const query = searchText($('historySearch').value);
+    const date = $('historyDate').value;
+    const filter = $('historyStatus').value;
+    const orders = window.FnBDB.getState().completedOrders.filter(order => order.isSessionOrder);
+    const channels = window.FnBDB.getState().modifiers.channels;
+    const filtered = orders.flatMap(order => {
+      const status = order.refund?.status === 'PENDING' ? 'REFUND_PENDING' : order.refund?.status === 'REFUNDED' ? 'REFUNDED'
+        : Object.hasOwn(historyStatuses, order.pickupStatus) ? order.pickupStatus : 'PAID';
+      const searchable = searchText([order.orderNumber, order.buzzerNumber ? 'chip ' + order.buzzerNumber : '', order.paymentReference,
+        ...(order.items || []).map(item => item.name)].join(' '));
+      if ((filter && filter !== status) || (date && !order.timestamp.startsWith(date)) || !query.split(/\s+/).every(word => searchable.includes(word))) return [];
+      return [{ order, status }];
+    });
+    const pages = Math.max(1, Math.ceil(filtered.length / historyPageSize));
+    uiState.historyPage = Math.min(uiState.historyPage, pages - 1);
+    const start = uiState.historyPage * historyPageSize;
+    $('historyCount').textContent = filtered.length + ' đơn';
+    $('historyPager').hidden = pages <= 1;
+    $('historyPage').textContent = (uiState.historyPage + 1) + '/' + pages;
+    $('historyPrevious').disabled = uiState.historyPage === 0;
+    $('historyNext').disabled = uiState.historyPage + 1 === pages;
+    $('historyOrders').innerHTML = filtered.slice(start, start + historyPageSize).map(({ order, status }) => {
+      const channel = channels.find(entry => entry.code === order.channel)?.label.split(' (')[0];
+      const payment = { CASH: 'Tiền mặt', VIETQR: 'VietQR', CARD: 'Thẻ', EWALLET: 'Ví điện tử' }[order.paymentMethod] || order.paymentMethod;
+      return `<tr><td><strong>${escapeHtml(order.orderNumber)}</strong>${order.buzzerNumber ? ` <small>Chip #${Number(order.buzzerNumber)}</small>` : ''}</td>
+        <td>${escapeHtml(order.timestamp)}</td><td>${escapeHtml(channel || order.channel)}</td><td>${escapeHtml(payment)}</td>
+        <td><span class="history-status" data-status="${status}">${historyStatuses[status]}</span></td>
+        <td class="mono">${formatVND(order.total)}</td><td><button type="button" class="util-btn"
+          data-receipt="${escapeHtml(order.id)}" aria-label="Xem phiếu ${escapeHtml(order.orderNumber)}">Xem phiếu</button></td></tr>`;
+    }).join('') || '<tr><td colspan="7">' + (orders.length ? 'Không tìm thấy đơn phù hợp.' : 'Đơn đã xác nhận sẽ xuất hiện tại đây.') + '</td></tr>';
   }
 
   window.filterCategory = function (catCode) {
@@ -1028,7 +1078,8 @@
             '<div style="display:flex; justify-content:space-between;"><span>Chiết khấu / Voucher:</span><span>-' + formatVND(order.discount) + '</span></div>' +
             '<div style="display:flex; justify-content:space-between;"><span>Thuế GTGT (VAT đã bóc tách):</span><span>' + formatVND(order.vatOutput) + '</span></div>' +
             '<div style="display:flex; justify-content:space-between; font-weight:800; font-size:15px; border-top:1px solid #222; padding-top:4px;"><span>TỔNG THANH TOÁN:</span><span>' + formatVND(order.total) + '</span></div>' +
-            '<div style="display:flex; justify-content:space-between; font-size:11px;"><span>Khách đưa: ' + formatVND(cashGiven || order.total) + '</span><span>Tiền thừa: ' + formatVND(changeAmount || 0) + '</span></div>' +
+            (order.paymentMethod === 'CASH' && Number.isFinite(cashGiven)
+              ? '<div style="display:flex; justify-content:space-between; font-size:11px;"><span>Khách đưa: ' + formatVND(cashGiven) + '</span><span>Tiền thừa: ' + formatVND(changeAmount || 0) + '</span></div>' : '') +
           '</div>' +
         '</div>' +
         '<div style="background:#FFFDF7; color:#111; padding:12px; border-radius:8px; border:2px dashed #B22830; font-family:var(--font-mono);">' +
@@ -1069,7 +1120,7 @@
       showToast('Chưa có hóa đơn', 'Chưa có đơn hàng nào hoàn tất trong ca để in lại.', 'warning');
       return;
     }
-    showReceiptPreviewModal(last, last.total, 0);
+    showReceiptPreviewModal(last);
   };
 
   // ============================================================================
@@ -1388,7 +1439,7 @@
     uiState.customerTab = tab;
     $('customerMenuPage').hidden = tab !== 'menu';
     $('customerCounterPage').hidden = tab !== 'counter';
-    operations?.renderCounter();
+    if (uiState.activeRole === 'customer') renderCustomerView();
     document.querySelectorAll('[data-customer-tab]').forEach(function (button) {
       const active = button.dataset.customerTab === tab;
       button.classList.toggle('active', active);
@@ -1404,14 +1455,6 @@
 
   function renderCustomerView() {
     const st = window.FnBDB.getState();
-    const { cart, grandTotalPayable, totalDiscount } = window.FnBDB.getActiveCartSummary();
-    const location = cart.channel === 'DINE_IN' ? cart.tableName || 'Tại quầy' :
-      st.modifiers.channels.find(entry => entry.code === cart.channel)?.label.split(' (')[0];
-    $('cfdOrderMetaBadge').textContent = cart.orderNumber + ' · ' + location;
-    $('cfdCartMirrorList').innerHTML = basketRows(cart.items) || '<p>Đơn của bạn sẽ hiển thị tại đây.</p>';
-    $('cfdGrandTotalDisplay').textContent = formatVND(grandTotalPayable);
-    $('cfdMemberName').textContent = cart.customerId ? cart.customerName : '';
-    $('cfdMemberPoints').textContent = totalDiscount ? 'Ưu đãi ' + formatVND(totalDiscount) : '';
     $('qrLoyaltyStatusText').textContent = uiState.qrMember
       ? uiState.qrMember.name + ' · Ưu đãi ' + uiState.qrMember.discountPct + '%' : '';
     const icon = CATEGORY_MAP[uiState.qrSelectedCategory];
@@ -1430,20 +1473,16 @@
       ${offer.code === 'TCH15' ? '<small>Áp dụng cho đơn có trà hoặc đá xay</small>' : offer.code === 'COMBOSANG' ? '<small>Áp dụng cho đơn có cà phê và bánh</small>' : ''}</article>`).join('') + '</div>' : '';
     const menu = (live ? catalog?.menu || [] : st.menuItems).filter(item =>
       !item.archived && !item.isOutOfStock && (!icon || icon === item.iconType));
+    const noItems = live && !catalog ? 'Đang tải thực đơn cửa hàng…' : 'Danh mục này hiện chưa có món.';
     $('qrMobileMenuContainer').innerHTML = `
       <nav class="customer-categories" aria-label="Danh mục thực đơn">
       ${Object.entries(CATEGORY_LABELS).map(([key, label]) => `<button type="button"
         aria-pressed="${uiState.qrSelectedCategory === key}" onclick="window.setQrCategoryFilter('${key}')">${label}</button>`).join('')}
-      </nav>
-      <div class="customer-menu-grid">
-      ${menu.map(item => {
-        const content = `<span class="customer-item-media">${menuPhoto(item, 'menu-photo')}</span>
-          <span class="customer-product-name"><strong>${escapeHtml(item.name)}</strong><small>${item.iconType === 'bakery' ? '' : 'Từ '}${formatVND(Math.min(...Object.values(item.prices)))}</small></span>`;
-        return preview ? `<article class="customer-menu-item">${content}</article>` :
-          `<button type="button" class="customer-menu-item" onclick="window.openQrCustomizeModal('${escapeHtml(item.id)}')">
-            ${content}<span class="customer-item-add" aria-hidden="true">+</span></button>`;
-      }).join('') || (live && !catalog ? '<p>Đang tải thực đơn cửa hàng…</p>' : '<p>Danh mục này hiện chưa có món.</p>')}
-      </div>`;
+      </nav>${customerMenuGrid(menu, preview, noItems)}`;
+    if (uiState.customerTab === 'counter') {
+      const waitingMenu = (live ? catalog?.menu || [] : st.menuItems).filter(item => !item.archived && !item.isOutOfStock);
+      $('counterMenuPreview').innerHTML = customerMenuGrid(waitingMenu, true, noItems);
+    }
     const summary = qrSummary();
     $('qrBasketPreview').innerHTML = basketRows(summary.cart.items) || '<p>Giỏ hàng trống.</p>';
     $('qrCartCount').textContent = summary.totalQty;
@@ -1451,6 +1490,17 @@
     $('qrReviewButton').disabled = summary.totalQty === 0;
     operations.renderCounter();
     operations.renderPickup();
+  }
+
+  function customerMenuGrid(menu, readOnly, emptyMessage) {
+    const cards = menu.map(item => {
+      const content = `<span class="customer-item-media">${menuPhoto(item, 'menu-photo')}</span>
+        <span class="customer-product-name"><strong>${escapeHtml(item.name)}</strong><small>${item.iconType === 'bakery' ? '' : 'Từ '}${formatVND(Math.min(...Object.values(item.prices)))}</small></span>`;
+      return readOnly ? `<article class="customer-menu-item">${content}</article>` :
+        `<button type="button" class="customer-menu-item" onclick="window.openQrCustomizeModal('${escapeHtml(item.id)}')">
+          ${content}<span class="customer-item-add" aria-hidden="true">+</span></button>`;
+    }).join('');
+    return `<div class="customer-menu-grid">${cards || '<p>' + escapeHtml(emptyMessage) + '</p>'}</div>`;
   }
 
   window.setQrCategoryFilter = function (category) {
@@ -2676,7 +2726,7 @@
       }
       if (tabParam) {
         if (uiState.activeRole === 'customer' && tabParam === 'counter') uiState.customerTab = 'counter';
-        if (uiState.activeRole === 'staff' && ['pos', 'pickup', 'kds', 'delivery', 'zreport'].includes(tabParam)) uiState.activeStaffTab = tabParam;
+        if (uiState.activeRole === 'staff' && ['pos', 'pickup', 'kds', 'delivery', 'history', 'zreport'].includes(tabParam)) uiState.activeStaffTab = tabParam;
         if (uiState.activeRole === 'manager' && ['dashboard', 'catalog', 'market-bom', 'inventory', 'payroll', 'pnl'].includes(tabParam)) uiState.activeManagerTab = tabParam;
         if (uiState.activeRole === 'admin' && ['general', 'accounts', 'rbac', 'sync', 'audit', 'taxconfig'].includes(tabParam)) uiState.activeAdminTab = tabParam;
       }
@@ -2702,6 +2752,20 @@
     bindItemEditor();
     ['marketFilterCategory','marketFilterSearch'].forEach(id => $(id).addEventListener('input', renderMarketPriceAndBomPanel));
     ['stockFilterCategory','stockFilterSearch'].forEach(id => $(id).addEventListener('input', renderInventoryAvtPanel));
+    ['historySearch', 'historyDate', 'historyStatus'].forEach(id => $(id).addEventListener('input', function () {
+      uiState.historyPage = 0;
+      renderOrderHistory();
+    }));
+    [['historyPrevious', -1], ['historyNext', 1]].forEach(([id, step]) => $(id).addEventListener('click', function () {
+      uiState.historyPage = Math.max(0, uiState.historyPage + step);
+      renderOrderHistory();
+    }));
+    $('historyOrders').addEventListener('click', function (event) {
+      const id = event.target.closest('[data-receipt]')?.dataset.receipt;
+      if (!id || !window.CafeCloud.tabAllowed('history')) return;
+      const order = window.FnBDB.getState().completedOrders.find(entry => entry.id === id && entry.isSessionOrder);
+      if (order) showReceiptPreviewModal(order);
+    });
     $('ledgerFilters').addEventListener('change', renderSalesLedger);
     window.addEventListener('fnb-sql-commit', function () {
       if (uiState.activeRole === 'manager') {

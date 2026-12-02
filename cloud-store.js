@@ -283,7 +283,12 @@
     return window.FnBDB.getState().completedOrders.find(order=>order.id==='ORD-'+id);
   }
 
-  window.CafeCloud = { bind, renderAccounts, viewAllowed, tabAllowed, flush, splitCheckout,
+  function isolateGuestWindow(screen) {
+    screen.opener = null;
+    screen.sessionStorage.removeItem(sessionKey);
+  }
+
+  window.CafeCloud = { bind, isolateGuestWindow, renderAccounts, viewAllowed, tabAllowed, flush, splitCheckout,
     isActive:()=>working, actor:()=>actor, token:()=>token, endpoint,
     request, guestLive, publicCatalog:()=>catalog, publicPickupRows:()=>guestLive() ? publicRows || [] : null };
 })(window);

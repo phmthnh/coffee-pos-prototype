@@ -18,6 +18,8 @@ const error = (message, status = 400) => Object.assign(new Error(message), { sta
 const schema = [
   `CREATE TABLE IF NOT EXISTS staff_accounts (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK(role IN ('CASHIER','BARISTA','MANAGER','ADMIN')), enabled INTEGER NOT NULL DEFAULT 1)`,
+  `CREATE TABLE IF NOT EXISTS counter_screens (
+    id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE REFERENCES staff_accounts(username))`,
   `CREATE TABLE IF NOT EXISTS staff_sessions (token_hash TEXT PRIMARY KEY, username TEXT NOT NULL,
     expires_at INTEGER NOT NULL, FOREIGN KEY(username) REFERENCES staff_accounts(username))`,
   `CREATE TABLE IF NOT EXISTS login_throttle (bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
@@ -311,7 +313,10 @@ export async function createStore(database, bootstrapKey) {
       }
       if (result === null) throw error('Dữ liệu đã thay đổi. Kiểm tra lại trước khi thao tác.',409);
       if (draftCommands.has(name)) {
-        shop.registers[actor.username] = { cart: shop.activeCart, held: shop.heldOrders, version: register.version + 1 };
+        const version = register.version + 1;
+        const checkout = name === 'checkoutActiveCart' || name === 'splitCheckout';
+        shop.registers[actor.username] = { ...register, cart: shop.activeCart, held: shop.heldOrders, version,
+          ...(checkout ? { lastOrderId: result.id, lastOrderVersion: version } : {}) };
       }
       for (const entry of shop.auditLogs) {
         if (!olderAudit.has(entry.id)) { entry.actor = actor.username; entry.role = actor.role; }
@@ -403,23 +408,66 @@ export async function createStore(database, bootstrapKey) {
     throw error('Không tìm thấy thao tác.',404);
   }
 
-  async function displayDetails(actor, display) {
+  function counterItems(items) {
+    return items.slice(0, 100).map(({ itemId, name, qty, size, sugar, ice, toppings, lineTotal }) =>
+      ({ itemId, name, qty, size, sugar, ice, toppings: (toppings || []).map(topping => topping.name || topping), lineTotal }));
+  }
+
+  function bankDetails(shop) {
+    const { bankBin, bankAccount, bankOwner, bankName } = shop.storeSettings || {};
+    return { bank: bankBin || '', account: bankAccount || '', owner: bankOwner || '', bankName: bankName || '' };
+  }
+
+  async function paymentDetails(shop, register, lineIds) {
+    if (!register?.cart.items.length || shop.shiftInfo.status === 'CLOSED') return null;
+    const cart = register.cart;
+    const selected = lineIds && new Set(lineIds);
+    const items = selected ? cart.items.filter(item => selected.has(item.uid)) : cart.items;
+    if (!items.length || selected && selected.size !== items.length) return null;
+    const engine = await model(shop);
+    return engine.computeCartSummary(items.length === cart.items.length ? cart : { ...cart, items, voucherCode: '', manualDiscount: 0 });
+  }
+
+  async function prepareCounterPayment(username, display) {
     const { shop } = await snapshot();
-    const settings = shop.storeSettings || {};
-    const confirmed = display.phase === 'PAID' && shop.completedOrders.find(order => order.id === display.orderId && !order.refund);
-    if (display.phase === 'PAID' && !confirmed) throw error('Chưa tìm thấy đơn đã xác nhận.',409);
-    const draft = confirmed || (Object.hasOwn(shop.registers, actor.username) ? shop.registers[actor.username].cart : null);
-    const lines = Array.isArray(display.lineIds) ? new Set(display.lineIds) : null;
-    const items = draft?.items || [];
+    const register = Object.hasOwn(shop.registers, username) ? shop.registers[username] : null;
+    const summary = await paymentDetails(shop, register, display.lineIds);
+    if (!summary || summary.grandTotalPayable !== display.total) throw error('Đơn đã đổi. Mở lại thanh toán.',409);
+    const bank = display.method === 'VIETQR' ? bankDetails(shop) : {};
+    if (display.method === 'VIETQR' && !bank.bank) throw error('Chưa cấu hình tài khoản nhận tiền.',409);
     return {
-      bank: settings.bankBin || '', account: settings.bankAccount || '', owner: settings.bankOwner || '', bankName: settings.bankName || '',
-      ...(confirmed ? { total: confirmed.total, method: confirmed.paymentMethod, orderNumber: confirmed.orderNumber,
-        reference: confirmed.paymentReference || display.reference, buzzerNumber: confirmed.buzzerNumber,
-        estimatedReadyAt: confirmed.estimatedReadyAt } : {}),
-      items: (lines && !confirmed ? items.filter(item => lines.has(item.uid)) : items)
-        .slice(0, 50).map(({name, qty, size}) => ({name, qty, size}))
+      phase: 'PENDING', method: display.method, reference: display.reference, lineIds: display.lineIds,
+      total: summary.grandTotalPayable, registerVersion: register.version, ...bank
     };
   }
 
-  return { route, authenticate, displayDetails };
+  async function counterDisplay(username, payment) {
+    const { shop } = await snapshot();
+    if (!Object.hasOwn(shop.registers, username)) return null;
+    const register = shop.registers[username];
+    if (payment?.phase === 'PENDING' && payment.registerVersion === register.version && payment.expiresAt > Date.now()) {
+      const summary = await paymentDetails(shop, register, payment.lineIds);
+      const currentBank = payment.method === 'VIETQR' ? bankDetails(shop) : {};
+      if (summary && summary.grandTotalPayable === payment.total
+          && currentBank.bank === payment.bank && currentBank.account === payment.account && currentBank.owner === payment.owner) {
+        return {
+          phase: 'PENDING', method: payment.method, reference: payment.reference, total: payment.total,
+          orderNumber: summary.cart.orderNumber, items: counterItems(summary.cart.items), ...currentBank
+        };
+      }
+    }
+    if (register.lastOrderVersion === register.version && register.lastOrderId) {
+      const order = shop.completedOrders.find(entry => entry.id === register.lastOrderId);
+      if (order && !order.refund && ['PREPARING', 'READY'].includes(order.pickupStatus)) {
+        const { orderNumber, total, paymentMethod, buzzerNumber, estimatedReadyAt, pickupStatus, pickupNotifiedAt } = order;
+        return { phase: 'PAID', method: paymentMethod, orderNumber, total, buzzerNumber, estimatedReadyAt,
+          pickupStatus, pickupNotifiedAt, items: counterItems(order.items || []) };
+      }
+    }
+    const summary = await paymentDetails(shop, register);
+    return summary ? { phase: 'DRAFT', orderNumber: summary.cart.orderNumber, total: summary.grandTotalPayable,
+      items: counterItems(summary.cart.items) } : null;
+  }
+
+  return { route, authenticate, prepareCounterPayment, counterDisplay };
 }

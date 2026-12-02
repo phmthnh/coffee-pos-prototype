@@ -244,3 +244,20 @@
   .customer-item-add { width: 34px; height: 34px; margin: 0 0 3px; }
   .customer-page .customer-menu-header { flex-direction: column; align-items: start; }
 }
+
+.order-history .erp-card { margin-bottom: 20px; }
+.order-history .ops-filters { padding: 0 16px 12px; }
+.order-history .erp-table-wrap { overflow-x: auto; }
+.order-history .erp-table { min-width: 720px; }
+.order-history .erp-table :is(th, td) { padding-block: 10px; }
+.order-history .erp-table small { display: block; color: var(--text-secondary); }
+.history-pager { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 12px 16px; }
+.history-status { color: var(--brand-accent); background: var(--brand-accent-light); border-radius: 20px; display: inline-block; padding: 4px 9px; }
+.history-status[data-status="REFUND_PENDING"] { color: #5d3d0c; background: #ffedc5; }
+.history-status[data-status="REFUNDED"] { color: #862d31; background: #fae1e2; }
+.customer-counter-page { width: 100%; max-width: 1240px; }
+.counter-idle { margin-top: 18px; }
+.counter-idle h2 { margin-bottom: 4px; }
+.counter-idle p { margin: 0 0 12px; color: var(--text-secondary); }
+#counterOrderPanel .basket-line small:empty { display: none; }
+#cfdOrderMetaBadge { margin-bottom: 6px; }

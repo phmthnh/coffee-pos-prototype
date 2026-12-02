@@ -6,7 +6,7 @@
   <title>Quầy Cà Phê · POS &amp; Quản lý</title>
   <link rel="stylesheet" href="styles.css?v=10" />
   <link rel="stylesheet" href="workspace.css?v=5" />
-  <link rel="stylesheet" href="operations.css?v=10" />
+  <link rel="stylesheet" href="operations.css?v=11" />
 </head>
 <body>
   <div class="app-shell">
@@ -88,6 +88,7 @@
             <button type="button" class="sub-tab-btn" data-staff-tab="delivery" onclick="window.switchStaffTab('delivery')">
               <span>Vận chuyển</span><span class="status-pill info" id="activeDeliveryCount"></span>
             </button>
+            <button type="button" class="sub-tab-btn" data-staff-tab="history" onclick="window.switchStaffTab('history')">Lịch sử đơn</button>
             <button type="button" class="sub-tab-btn" data-staff-tab="zreport" onclick="window.switchStaffTab && window.switchStaffTab('zreport')">
               <span>Kết ca</span>
               <span class="kbd-badge">F12</span>
@@ -314,6 +315,33 @@
           </section>
         </div>
 
+        <div class="sub-panel" id="staff-panel-history">
+          <div class="erp-scroll-page order-history">
+            <section class="erp-card">
+              <header class="erp-card-header"><h2 class="erp-card-title">Lịch sử đơn hàng</h2><span id="historyCount" aria-live="polite"></span></header>
+              <div class="ops-filters">
+                <label>Tìm đơn<input id="historySearch" type="search" placeholder="Mã đơn, số chip, tên món" /></label>
+                <label>Ngày bán<input id="historyDate" type="date" /></label>
+                <label>Trạng thái<select id="historyStatus">
+                  <option value="">Tất cả</option><option value="PREPARING">Đang pha</option>
+                  <option value="READY">Chờ nhận</option><option value="COLLECTED">Đã giao</option><option value="PAID">Đã thanh toán</option>
+                  <option value="REFUND_PENDING">Đã hủy · Chờ hoàn tiền</option><option value="REFUNDED">Đã hoàn tiền</option>
+                </select></label>
+              </div>
+              <div class="erp-table-wrap">
+                <table class="erp-table"><thead><tr><th>Đơn</th><th>Thời gian</th><th>Phục vụ</th><th>Thanh toán</th><th>Trạng thái</th><th>Tổng</th><th></th></tr></thead>
+                  <tbody id="historyOrders"></tbody>
+                </table>
+              </div>
+              <div class="history-pager" id="historyPager" hidden>
+                <button type="button" class="util-btn" id="historyPrevious">Trang trước</button>
+                <span id="historyPage"></span>
+                <button type="button" class="util-btn" id="historyNext">Trang sau</button>
+              </div>
+            </section>
+          </div>
+        </div>
+
         <div class="sub-panel" id="staff-panel-zreport">
           <div class="erp-scroll-page">
             <div style="display:grid; grid-template-columns: 1.1fr 0.9fr; gap:20px;">
@@ -399,13 +427,18 @@
           <header class="customer-menu-header">
             <div><p data-customer-branch></p><h1 data-customer-brand>Quầy Cà Phê</h1><p>Thanh toán và theo dõi số chip nhận đồ</p></div><a id="customerMenuLink" class="customer-route" href="?role=customer&amp;view=guest&amp;live=1">Xem thực đơn</a>
           </header>
-          <div class="counter-layout"><div class="counter-summary" id="counterOrderPanel">
-            <p id="cfdOrderMetaBadge"></p><div id="cfdCartMirrorList"></div>
-            <div class="customer-total" id="cfdTotalRow"><span>Tổng thanh toán</span><strong id="cfdGrandTotalDisplay">0 đ</strong></div>
-            <div class="counter-member"><span id="cfdMemberName"></span><span id="cfdMemberPoints"></span></div>
-            <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
-            </div><section class="counter-summary" aria-labelledby="pickupHeading"><h2 id="pickupHeading">Nhận đồ tại quầy</h2><div class="customer-pickup" id="customerPickupQueue" aria-live="polite"></div></section>
+          <div class="counter-layout">
+            <div class="counter-summary" id="counterOrderPanel" hidden>
+              <h2 id="cfdOrderMetaBadge" aria-live="polite"></h2><div id="cfdCartMirrorList"></div>
+              <div class="customer-total" id="cfdTotalRow"><span>Tổng thanh toán</span><strong id="cfdGrandTotalDisplay">0 đ</strong></div>
+              <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
+            </div>
+            <section class="counter-summary" aria-labelledby="pickupHeading"><h2 id="pickupHeading">Nhận đồ tại quầy</h2><div class="customer-pickup" id="customerPickupQueue" aria-live="polite"></div></section>
           </div>
+          <section class="counter-idle catalog-only" id="counterIdleMenu" aria-labelledby="counterIdleHeading" hidden>
+            <h2 id="counterIdleHeading">Thực đơn tại quầy</h2><p id="counterIdleMessage" role="status"></p>
+            <div class="customer-menu" id="counterMenuPreview"></div>
+          </section>
         </div>
       </section>
 
@@ -1109,8 +1142,8 @@
   <script src="sql-engine.js?v=9"></script>
   <script src="db-seed.js?v=9"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="operations.js?v=8"></script>
-  <script src="cloud-store.js?v=8"></script>
-  <script src="app.js?v=9"></script>
+  <script src="operations.js?v=11"></script>
+  <script src="cloud-store.js?v=11"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

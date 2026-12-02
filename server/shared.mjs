@@ -99,8 +99,11 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
     try {
       if (method === 'GET' && path === '/health') return send(200, { service: 'quay-ca-phe', ready: true });
       if (method === 'GET' && screen) {
-        const row = (await database.execute(statement('SELECT document FROM counter_displays WHERE id = ? AND expires_at > ?', screen, Date.now()))).rows[0];
-        return send(200, { display: row ? JSON.parse(row.document) : null });
+        const row = (await database.execute(statement(`SELECT s.username, a.enabled, a.role, p.document
+          FROM counter_screens s JOIN staff_accounts a ON a.username = s.username
+          LEFT JOIN counter_displays p ON p.id = s.id AND p.expires_at > ? WHERE s.id = ?`, Date.now(), screen))).rows[0];
+        const paired = Boolean(row && Number(row.enabled) && ['CASHIER','MANAGER','ADMIN'].includes(row.role));
+        return send(200, { paired, display: paired ? await store.counterDisplay(row.username, row.document ? JSON.parse(row.document) : null) : null });
       }
       const actor = await store.authenticate(request);
       if (/^\/(?:auth|accounts|store|pickup|catalog)(?:\/|$)/.test(path)) {
@@ -139,33 +142,40 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
         }
         return send(memberId ? 200 : 201, { member: await readMember('id', id) });
       }
-      if (method === 'PUT' && screen && codePattern.test(screen)) {
-        const { display } = await jsonBody(request);
-        const limit = Date.now();
-        if (display === null) {
-          await database.execute(statement('DELETE FROM counter_displays WHERE id = ?', screen));
+      if (method === 'POST' && path === '/counter-screen') {
+        const { previousScreen } = await jsonBody(request);
+        const read = async () => (await database.execute(statement('SELECT id FROM counter_screens WHERE username = ?', actor.username))).rows[0];
+        let link = await read();
+        if (!link) {
+          const candidates = codePattern.test(previousScreen || '') ? [previousScreen, randomUUID()] : [randomUUID()];
+          for (const id of candidates) {
+            await database.execute(statement('INSERT INTO counter_screens VALUES (?, ?) ON CONFLICT DO NOTHING', id, actor.username));
+            link = await read();
+            if (link) break;
+          }
+        }
+        if (!link) return send(409, { error: 'Chưa ghép được màn hình quầy. Thử lại.' });
+        return send(200, { screen: link.id });
+      }
+      if (method === 'PUT' && screen) {
+        const owner = (await database.execute(statement('SELECT username FROM counter_screens WHERE id = ?', screen))).rows[0];
+        if (owner?.username !== actor.username) return send(403, { error: 'Màn hình chưa ghép với tài khoản này.' });
+        const { display, reference } = await jsonBody(request);
+        const validReference = value => /^[A-Z0-9 ]{3,32}$/.test(value || '');
+        if (display === null && validReference(reference)) {
+          await database.execute(statement(`DELETE FROM counter_displays WHERE id = ? AND json_extract(document, '$.reference') = ?`, screen, reference));
           return send(200, { ready: true });
         }
-        if (!display || !['CASH', 'VIETQR'].includes(display.method) || !['PENDING', 'PAID'].includes(display.phase)
-          || !Number.isSafeInteger(display.total) || display.total < 0 || display.total > 1000000000) {
+        if (!display || display.phase !== 'PENDING' || !['CASH', 'VIETQR'].includes(display.method) || !validReference(display.reference)
+            || !Number.isSafeInteger(display.total) || display.total < 0 || display.total > 1000000000 ||
+            !Array.isArray(display.lineIds) || !display.lineIds.length || display.lineIds.length > 100 ||
+            display.lineIds.some(id => typeof id !== 'string' || id.length > 64)) {
           return send(400, { error: 'Nội dung hiển thị không hợp lệ.' });
         }
-        const details = await store.displayDetails(actor, display);
-        if (display.phase === 'PENDING' && display.method === 'VIETQR' && !details.bank) {
-          return send(409, { error: 'Chưa cấu hình tài khoản nhận tiền.' });
-        }
-        const view = {
-          method: display.method, phase: display.phase, total: display.total,
-          orderNumber: String(display.orderNumber || '').slice(0, 16),
-          reference: /^[A-Z0-9 ]{3,32}$/.test(display.reference || '') ? display.reference : '',
-
-          buzzerNumber: Number.isInteger(display.buzzerNumber) && display.buzzerNumber >= 1 && display.buzzerNumber <= 99 ? display.buzzerNumber : null,
-          estimatedReadyAt: Number.isSafeInteger(display.estimatedReadyAt) ? display.estimatedReadyAt : null,
-          ...details,
-          expiresAt: limit + (display.phase === 'PAID' ? 90000 : 300000)
-        };
+        const preview = await store.prepareCounterPayment(actor.username, display);
+        const view = { ...preview, expiresAt: Date.now() + 300000 };
         await database.batch([
-          statement('DELETE FROM counter_displays WHERE expires_at <= ?', limit),
+          statement('DELETE FROM counter_displays WHERE expires_at <= ?', Date.now()),
           statement(`INSERT INTO counter_displays VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE
             SET document = excluded.document, expires_at = excluded.expires_at`, screen, JSON.stringify(view), view.expiresAt)
         ]);

@@ -22,10 +22,13 @@
       `<option value="${escapeHtml(value)}"${selected === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('');
     const closeButton = '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Đóng</button>';
     const submitButton = (form, label) => `<button type="submit" form="${form}" class="btn-touch btn-primary">${label}</button>`;
-    let screenId = stored(sessionStorage, screenStorage);
+    let pairedScreen;
+    let pairing;
+    let pendingPayment = null;
+    let localPaidOrder = null;
     let remoteScreen;
     let remoteDisplay = null;
-    let remoteUnavailable = false;
+    let counterConnection = 'connecting';
     let displayUpdate = Promise.resolve();
     const counterChannel = 'BroadcastChannel' in window ? new BroadcastChannel('cafe-counter-payment') : null;
 
@@ -355,44 +358,60 @@
       if ($('detachVip')) $('detachVip').onclick = () => attachMember(null, false);
     }
 
-    function paymentSnapshot(method, phase, cart, total, existing) {
+    const orderItems = items => items.map(({ itemId, name, qty, size, sugar, ice, toppings, lineTotal }) =>
+      ({ itemId, name, qty, size, sugar, ice, toppings: (toppings || []).map(topping => topping.name || topping), lineTotal }));
+
+    function paymentSnapshot(method, summary) {
       const config = settings();
-      const orderNumber = cart.orderNumber;
+      const { cart, grandTotalPayable: total } = summary;
       return {
-        method, phase, total, orderNumber, orderId: phase === 'PAID' ? cart.id : null,
-        reference: existing?.reference || ('QC ' + (orderNumber || '').replace(/[^A-Za-z0-9]/g, '') + ' ' +
-          window.crypto.randomUUID().slice(0, 6).toUpperCase()),
-        bank: existing?.bank ?? config.bankBin, account: existing?.account ?? config.bankAccount,
-        items: cart.items?.map(({name, qty, size}) => ({name, qty, size})),
-        owner: existing?.owner ?? config.bankOwner, bankName: existing?.bankName ?? config.bankName, buzzerNumber: cart.buzzerNumber, estimatedReadyAt: cart.estimatedReadyAt, expiresAt: Date.now() + (phase === 'PAID' ? 90000 : 300000)
+        method, phase: 'PENDING', total, orderNumber: cart.orderNumber, draftId: cart.orderId,
+        reference: 'QC ' + (cart.orderNumber || '').replace(/[^A-Za-z0-9]/g, '') + ' ' + window.crypto.randomUUID().slice(0, 6).toUpperCase(),
+        bank: config.bankBin, account: config.bankAccount, owner: config.bankOwner, bankName: config.bankName,
+        lineIds: cart.items.map(item => item.uid), items: orderItems(cart.items),
+        expiresAt: Date.now() + 300000
       };
     }
 
-    function publishCounter(display) {
-      try {
-        if (display) localStorage.setItem(counterStorage, JSON.stringify(display));
-        else localStorage.removeItem(counterStorage);
-      } catch {}
-      counterChannel?.postMessage('display');
-      renderCounter();
-      if (connected() && screenId) {
-        displayUpdate = displayUpdate.catch(() => {}).then(() => request('/display/' + screenId, { method: 'PUT', body: { display } }));
-        displayUpdate.catch(error => showToast('Màn hình từ xa chưa cập nhật', error.message, 'warning'));
-      }
+    function ensureScreen() {
+      if (pairedScreen) return Promise.resolve(pairedScreen);
+      pairing ||= request('/counter-screen', { method: 'POST', body: { previousScreen: stored(sessionStorage, screenStorage) } })
+        .then(({ screen }) => {
+          pairedScreen = screen;
+          try { sessionStorage.setItem(screenStorage, screen); } catch {}
+          return screen;
+        }).finally(() => { pairing = null; });
+      return pairing;
     }
 
-    function counterUrl() {
+    function publishPayment(display, reference = display?.reference) {
+      if (connected()) {
+        const credentials = activeCredentials();
+        displayUpdate = displayUpdate.catch(() => {}).then(async () => {
+          const screen = await ensureScreen();
+          if (display) await window.FnBSQL.flush();
+          const featured = display && { method: display.method, phase: display.phase, total: display.total,
+            reference: display.reference, lineIds: display.lineIds };
+          await request('/display/' + screen, { method: 'PUT', body: { display: featured, reference } }, credentials);
+        });
+        displayUpdate.catch(error => showToast('Màn hình quầy chưa nhận thông tin thanh toán', error.message, 'warning'));
+      } else {
+        try {
+          const current = JSON.parse(stored(localStorage, counterStorage) || 'null');
+          if (display) localStorage.setItem(counterStorage, JSON.stringify(display));
+          else if (current?.reference === reference) localStorage.removeItem(counterStorage);
+        } catch {}
+        counterChannel?.postMessage('display');
+      }
+      renderCounter();
+    }
+
+    async function counterUrl() {
       const url = new URL(location.pathname, location.href);
       url.search = '?role=customer&tab=counter&view=guest';
       if (connected()) {
-        screenId ||= window.crypto.randomUUID();
-        sessionStorage.setItem(screenStorage, screenId);
         url.searchParams.set('live','1');
-        url.searchParams.set('screen', screenId);
-        try {
-          const current = JSON.parse(stored(localStorage, counterStorage) || 'null');
-          if (current?.expiresAt > Date.now()) publishCounter(current);
-        } catch {}
+        url.searchParams.set('screen', await ensureScreen());
       }
       return url.href;
     }
@@ -435,8 +454,11 @@
       const phase = display.phase === 'PAID' ? 'Đã ghi nhận' : display.method === 'CASH' ? 'Chờ thu tiền mặt' : bank ? 'Chờ chuyển khoản' : 'Mã minh họa · Không chuyển tiền';
       container.innerHTML = `<div class="payment-amount"><span>${display.method === 'CASH' ? 'Tiền mặt' : 'VietQR'} · ${escapeHtml(display.orderNumber)}</span>
         <strong>${formatVND(display.total)}</strong><span>${phase}</span></div>`;
-      if (display.buzzerNumber && display.phase === 'PAID') container.insertAdjacentHTML('beforeend', '<p>Nhận chip <strong>#' +
-        Number(display.buzzerNumber) + '</strong> · Dự kiến ' + formatReadyTime(display.estimatedReadyAt) + '</p>');
+      if (display.buzzerNumber && display.phase === 'PAID') {
+        const status = display.pickupNotifiedAt ? 'Mời bạn nhận đồ' : display.pickupStatus === 'READY'
+          ? 'Đã pha xong' : 'Dự kiến ' + formatReadyTime(display.estimatedReadyAt);
+        container.insertAdjacentHTML('beforeend', '<p>Chip <strong>#' + Number(display.buzzerNumber) + '</strong> · ' + status + '</p>');
+      }
       if (!qr) return;
       const canvas = document.createElement('canvas');
       canvas.setAttribute('role', 'img');
@@ -450,45 +472,73 @@
         <div><dt>Nội dung chuyển khoản</dt><dd>${escapeHtml(display.reference)}</dd></div></dl>`);
     }
 
+    function localCounterDisplay() {
+      const summary = window.FnBDB.getActiveCartSummary();
+      let payment = pendingPayment;
+      let paid = localPaidOrder;
+      if (!connected()) {
+        try {
+          payment ||= JSON.parse(stored(localStorage, counterStorage) || 'null');
+          paid ||= payment?.phase === 'PAID' ? payment : null;
+        } catch {}
+      }
+      const { cart, grandTotalPayable: total } = summary;
+      if (payment?.phase === 'PENDING' && payment.expiresAt > Date.now() && payment.draftId === cart.orderId) {
+        const lines = cart.items.filter(item => payment.lineIds.includes(item.uid));
+        const current = lines.length === cart.items.length ? summary : window.FnBDB.computeCartSummary({ ...cart, items: lines,
+          voucherCode: '', manualDiscount: 0 });
+        if (current.grandTotalPayable === payment.total && lines.length === payment.lineIds.length
+            && JSON.stringify(orderItems(lines)) === JSON.stringify(payment.items)) return payment;
+      }
+      if (cart.items.length) return { phase: 'DRAFT', orderNumber: cart.orderNumber, total, items: orderItems(cart.items) };
+      const order = paid?.draftId === cart.orderId && state().completedOrders.find(entry => entry.id === paid.orderId);
+      if (!order || order.refund || !['PREPARING', 'READY'].includes(order.pickupStatus)) return null;
+      const { id, orderNumber, paymentMethod: method, buzzerNumber, estimatedReadyAt, pickupNotifiedAt, pickupStatus } = order;
+      return { phase: 'PAID', id, orderNumber, method, total: order.total,
+        buzzerNumber, estimatedReadyAt, pickupNotifiedAt, pickupStatus, items: orderItems(order.items || []) };
+    }
+
     function renderCounter() {
+      const page = $('customerCounterPage');
+      if (page.hidden) return;
+      const live = window.CafeCloud.guestLive();
+      const display = remoteScreen ? remoteDisplay : live ? null : localCounterDisplay();
+      const marker = JSON.stringify([counterConnection, display, live]);
+      if (page.dataset.displayMarker === marker) return;
+      page.dataset.displayMarker = marker;
+      const phase = display ? 'order' : 'idle';
+      if (remoteScreen && page.dataset.counterPhase && page.dataset.counterPhase !== phase) $('view-customer').scrollTop = 0;
+      page.dataset.counterPhase = phase;
+      $('counterOrderPanel').hidden = !display;
+      $('counterIdleMenu').hidden = Boolean(display) || live && !remoteScreen;
+      $('counterIdleMessage').textContent = counterConnection === 'offline' ? 'Mất kết nối với quầy. Đang thử kết nối lại…'
+        : counterConnection === 'unpaired' ? 'Mở lại màn hình từ nút Mở màn hình quầy ở máy bán hàng.'
+        : counterConnection === 'connecting' && remoteScreen ? 'Đang kết nối với quầy…' : 'Khi thu ngân chọn món, đơn của bạn sẽ hiển thị ở đây.';
       const box = $('cfdPaymentCard');
-      if (!$('customerCounterPage') || $('customerCounterPage').hidden) return;
-      let localDisplay = null;
-      try { localDisplay = JSON.parse(stored(localStorage, counterStorage) || 'null'); } catch {}
-      const display = remoteScreen ? remoteDisplay : localDisplay;
-      const usable = display && Number(display.expiresAt) > Date.now();
-      box.hidden = !(usable || (remoteScreen && remoteUnavailable));
-      if (window.CafeCloud.guestLive()) {
-        $('counterOrderPanel').hidden = !remoteScreen;
-        $('cfdOrderMetaBadge').textContent = usable ? 'Đơn ' + display.orderNumber : 'Đang chờ đơn từ quầy';
-        $('cfdCartMirrorList').innerHTML = usable ? (display.items || []).map(item => `<p>${Number(item.qty)} × ${escapeHtml(item.name)} · ${escapeHtml(item.size)}</p>`).join('') : '';
-        $('cfdTotalRow').hidden = true;
-        $('cfdMemberName').textContent = '';
-        $('cfdMemberPoints').textContent = '';
+      box.hidden = !display || display.phase === 'DRAFT';
+      $('cfdTotalRow').hidden = !display || display.phase !== 'DRAFT';
+      if (!display) {
+        $('cfdOrderMetaBadge').textContent = '';
+        $('cfdCartMirrorList').replaceChildren();
+        box.replaceChildren();
+        return;
       }
-      if (usable) {
-        $('cfdGrandTotalDisplay').textContent = formatVND(display.total);
-        const marker = JSON.stringify(display);
-        if (box.dataset.marker !== marker) {
-          drawPayment(box, display);
-          box.dataset.marker = marker;
-        }
-      } else {
-        box.dataset.marker = '';
-        box.textContent = remoteUnavailable ? 'Đang chờ kết nối với quầy thanh toán.' : '';
-        if (!remoteScreen && !window.CafeCloud.guestLive()) $('cfdGrandTotalDisplay').textContent = formatVND(window.FnBDB.getActiveCartSummary().grandTotalPayable);
-      }
+      const titles = { DRAFT: 'Đang chọn món', PENDING: 'Chờ thanh toán', PAID: 'Đã thanh toán' };
+      $('cfdOrderMetaBadge').textContent = titles[display.phase] + ' · ' + display.orderNumber;
+      $('cfdCartMirrorList').innerHTML = display.items.map(item => `<div class="basket-line">
+        <div><strong>${Number(item.qty)} × ${escapeHtml(item.name)}</strong><small>${escapeHtml(itemModifiers(item))}</small></div>
+        <strong>${formatVND(item.lineTotal)}</strong></div>`).join('');
+      $('cfdGrandTotalDisplay').textContent = formatVND(display.total);
+      if (!box.hidden) drawPayment(box, display);
+      else box.replaceChildren();
     }
 
     function showPayment(summary, method, onConfirm, currentSummary = () => window.FnBDB.getActiveCartSummary()) {
-      const display = paymentSnapshot(method, 'PENDING', summary.cart, summary.grandTotalPayable);
+      const display = paymentSnapshot(method, summary);
       const chips = window.FnBDB.pickupChipOptions();
       display.buzzerNumber = chips.includes(Number(summary.cart.buzzerNumber)) ? Number(summary.cart.buzzerNumber) : chips[0];
       if (!display.buzzerNumber) return showToast('Hết chip trống', 'Thu lại chip đã giao trước khi nhận tiền.', 'warning');
       if (connected() && method === 'VIETQR' && !display.bank) return showToast('Chưa cấu hình VietQR', 'Quản trị viên cần lưu tài khoản nhận tiền.', 'warning');
-      display.estimatedReadyAt = window.FnBDB.pickupEstimate(summary.totalQty);
-      display.lineIds = summary.cart.items.map(item => item.uid);
-      display.items = summary.cart.items.map(({name, qty, size}) => ({name, qty, size}));
       const signature = JSON.stringify(summary.cart);
       openDynamicModal(method === 'CASH' ? 'Kiểm tra đơn thu tiền mặt' : 'Kiểm tra đơn VietQR',
         '<div class="payment-review">' + summary.cart.items.map(item =>
@@ -498,11 +548,12 @@
         '<button type="button" class="btn-touch btn-outline" id="copyCounterLink">Sao chép link màn hình quầy</button>' +
         '<button type="button" class="btn-touch btn-primary" id="confirmQrPayment">Xác nhận đã nhận tiền</button>');
       drawPayment($('staffPaymentCard'), display);
-      publishCounter(display);
+      pendingPayment = display;
+      publishPayment(display);
       $('cancelQrPayment').onclick = () => window.closeModal('dynamicActionModal');
       $('copyCounterLink').onclick = async () => {
         try {
-          await navigator.clipboard.writeText(counterUrl());
+          await navigator.clipboard.writeText(await counterUrl());
           showToast('Đã sao chép', connected() ? 'Mở link trên thiết bị hiển thị tại quầy.' : 'Link hoạt động trong cùng hồ sơ trình duyệt.', 'info');
         } catch { showToast('Chưa sao chép được', 'Mở màn hình quầy từ thanh công cụ.', 'warning'); }
       };
@@ -521,7 +572,10 @@
           const completed = await onConfirm(display.buzzerNumber, display.reference);
           if (completed) {
             window.closeModal('dynamicActionModal');
-            publishCounter(paymentSnapshot(method, 'PAID', completed, completed.total, display));
+            if (!connected()) {
+              localPaidOrder = { phase: 'PAID', orderId: completed.id, draftId: state().activeCart.orderId, reference: display.reference };
+              publishPayment(localPaidOrder);
+            }
           }
         } finally {
           button.disabled = false;
@@ -531,12 +585,10 @@
     }
 
     function clearPendingPayment(modalId) {
-      if (modalId !== 'dynamicActionModal' || !$('staffPaymentCard') ||
-          !$('dynamicActionModal').classList.contains('open')) return;
-      try {
-        const current = JSON.parse(stored(localStorage, counterStorage) || 'null');
-        if (current?.phase === 'PENDING') publishCounter(null);
-      } catch {}
+      if (modalId !== 'dynamicActionModal' || !pendingPayment) return;
+      const { reference } = pendingPayment;
+      pendingPayment = null;
+      publishPayment(null, reference);
     }
 
     function formatReadyTime(timestamp) {
@@ -644,20 +696,22 @@
       async function pollCounter() {
         if (remoteScreen && !$('customerCounterPage').hidden) {
           try {
-            remoteDisplay = (await request('/display/' + remoteScreen.id, {}, { endpoint: remoteScreen.endpoint, key: '' })).display;
-            remoteUnavailable = !remoteDisplay;
+            const reply = await request('/display/' + remoteScreen.id, {}, { endpoint: remoteScreen.endpoint, key: '' });
+            remoteDisplay = reply.display;
+            counterConnection = reply.paired ? 'online' : 'unpaired';
           } catch {
-            remoteUnavailable = true;
+            remoteDisplay = null;
+            counterConnection = 'offline';
           }
         }
         renderCounter();
-        setTimeout(pollCounter, 2000);
+        setTimeout(pollCounter, 1500);
       }
       pollCounter();
 
     }
 
     return { bind, settings, applyStoreSettings, renderSettings, renderDelivery, renderCatalog, renderPickup, openMembers, openOffers,
-      showPayment, publishCounter, paymentSnapshot, clearPendingPayment, counterUrl, renderCounter };
+      showPayment, clearPendingPayment, counterUrl, renderCounter };
   };
 })(window);
