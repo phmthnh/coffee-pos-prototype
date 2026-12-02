@@ -1,9 +1,9 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createStore } from './store.mjs';
+import { randomUUID } from 'node:crypto';
 
 const tiers = { MEMBER: 0, SILVER: 0, GOLD: 5, DIAMOND: 10 };
 const codePattern = /^[A-Za-z0-9_-]{20,80}$/;
 const statement = (sql, ...args) => ({ sql, args });
-const hash = value => createHash('sha256').update(value).digest();
 
 const schema = [
   `CREATE TABLE IF NOT EXISTS vip_members (
@@ -34,12 +34,6 @@ function memberView(row) {
     points: Number(row.points), totalSpent: Number(row.total_spent) };
 }
 
-function bearer(request, secret) {
-  const prefix = 'Bearer ';
-  const header = request.headers.authorization || '';
-  return header.startsWith(prefix) && timingSafeEqual(hash(header.slice(prefix.length)), hash(secret));
-}
-
 async function jsonBody(request) {
   let body = '';
   if (!(request.headers['content-type'] || '').startsWith('application/json')) {
@@ -66,6 +60,7 @@ async function jsonBody(request) {
 
 export async function makeHandler(database, { staffKey, allowedOrigins }) {
   await database.batch(schema.map(sql => statement(sql)));
+  const store = await createStore(database, staffKey);
   const readMember = async (column, id) => memberView((await database.execute(
     statement(column === 'phone' ? 'SELECT * FROM vip_members WHERE phone = ?' : 'SELECT * FROM vip_members WHERE id = ?', id)
   )).rows[0]);
@@ -99,7 +94,13 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
         const row = (await database.execute(statement('SELECT document FROM counter_displays WHERE id = ? AND expires_at > ?', screen, Date.now()))).rows[0];
         return send(200, { display: row ? JSON.parse(row.document) : null });
       }
-      if (!bearer(request, staffKey)) return send(401, { error: 'Khóa nhân viên không hợp lệ.' });
+      const actor = await store.authenticate(request);
+      if (/^\/(?:auth|accounts|store|pickup)(?:\/|$)/.test(path)) {
+        const reply = await store.route(method, path, request, () => jsonBody(request), actor);
+        return send(reply.status, reply.data);
+      }
+      if (!actor) return send(401, { error: 'Đăng nhập bằng tài khoản nhân viên.' });
+      if (!['CASHIER','MANAGER','ADMIN'].includes(actor.role)) return send(403, { error: 'Vai trò không có quyền.' });
       if (method === 'GET' && path === '/session') return send(200, { ready: true });
       if (method === 'POST' && path === '/members/find') {
         const phone = phoneNumber((await jsonBody(request)).phone);
@@ -127,19 +128,6 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
         }
         return send(memberId ? 200 : 201, { member: await readMember('id', id) });
       }
-      if (method === 'POST' && path === '/credits') {
-        const { orderId, memberId, total } = await jsonBody(request);
-        if (!/^ORD-[0-9a-f-]{36}$/.test(orderId) || !/^VIP-[0-9a-f-]{36}$/.test(memberId)
-            || !Number.isSafeInteger(total) || total < 0 || total > 1000000000) {
-          return send(400, { error: 'Giao dịch tích điểm không hợp lệ.' });
-        }
-        if (!await readMember('id', memberId)) return send(404, { error: 'Không tìm thấy hồ sơ để tích điểm.' });
-        await database.execute(statement(`INSERT INTO vip_credits VALUES (?, ?, ?, ?, ?)
-          ON CONFLICT(order_id) DO NOTHING`, orderId, memberId, total, Math.floor(total / 10000), now));
-        const credit = (await database.execute(statement('SELECT member_id, total FROM vip_credits WHERE order_id = ?', orderId))).rows[0];
-        if (credit.member_id !== memberId || Number(credit.total) !== total) return send(409, { error: 'Đơn đã tích điểm với thông tin khác.' });
-        return send(200, { member: await readMember('id', memberId) });
-      }
       if (method === 'PUT' && screen && codePattern.test(screen)) {
         const { display } = await jsonBody(request);
         const limit = Date.now();
@@ -157,7 +145,10 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
           reference: String(display.reference || '').slice(0, 32),
           bank: /^\d{6}$/.test(display.bank || '') ? display.bank : '',
           account: /^\d{4,19}$/.test(display.account || '') ? display.account : '',
-          owner: String(display.owner || '').trim().slice(0, 80), expiresAt: limit + (display.phase === 'PAID' ? 90000 : 300000)
+          owner: String(display.owner || '').trim().slice(0, 80),
+          buzzerNumber: Number.isInteger(display.buzzerNumber) && display.buzzerNumber >= 1 && display.buzzerNumber <= 30 ? display.buzzerNumber : null,
+          estimatedReadyAt: Number.isSafeInteger(display.estimatedReadyAt) ? display.estimatedReadyAt : null,
+          expiresAt: limit + (display.phase === 'PAID' ? 90000 : 300000)
         };
         await database.batch([
           statement('DELETE FROM counter_displays WHERE expires_at <= ?', limit),

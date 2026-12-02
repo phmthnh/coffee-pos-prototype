@@ -23,7 +23,6 @@
     selectedCartUid: null,
     customerTab: 'menu',
     editor: null,
-    buzzerNumber: 12,
     pendingPinCallback: null,
     pendingPinReason: '',
     splitSelectedUids: {},
@@ -41,7 +40,7 @@
       1000: 0
     },
     qrCart: [],
-    qrTableName: 'Bàn 09',
+    qrTableName: 'Tại quầy',
     qrMember: null,
     lastQrOrder: null,
     qrSubmitting: false
@@ -65,7 +64,7 @@
   };
 
   const ADMIN_HEADINGS = {
-    general: 'Cài đặt chung', rbac: 'Phân quyền thử nghiệm', sync: 'Cơ sở dữ liệu', audit: 'Nhật ký hệ thống', taxconfig: 'Cấu hình mô phỏng'
+    general: 'Cài đặt chung', accounts: 'Tài khoản nhân viên', rbac: 'Phân quyền thử nghiệm', sync: 'Cơ sở dữ liệu', audit: 'Nhật ký hệ thống', taxconfig: 'Cấu hình mô phỏng'
   };
 
   // ============================================================================
@@ -159,6 +158,7 @@
   // 3. ROLE & SUB-TAB NAVIGATION (WITH RBAC ENFORCEMENT)
   // ============================================================================
   function applyRoleUiSwitch(role) {
+    if (!window.CafeCloud.viewAllowed(role)) return;
     uiState.activeRole = role;
     document.querySelectorAll('.role-tab-btn').forEach(function (btn) {
       const active = btn.dataset.role === role;
@@ -172,6 +172,8 @@
   }
 
   window.switchRole = function (role) {
+    if (!window.CafeCloud.viewAllowed(role)) return;
+    if (window.CafeCloud.isActive()) return applyRoleUiSwitch(role);
     if (!['staff', 'customer', 'manager', 'admin'].includes(role)) return;
 
     // Enforce RBAC for Manager P&L & System Admin if restricted in RBAC matrix
@@ -198,11 +200,12 @@
   };
 
   window.switchStaffTab = function (tab) {
+    if (!window.CafeCloud.tabAllowed(tab)) return;
     uiState.activeStaffTab = tab;
     document.querySelectorAll('[data-staff-tab]').forEach(function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-staff-tab') === tab);
     });
-    ['pos', 'tables', 'kds', 'delivery', 'zreport'].forEach(function (t) {
+    ['pos', 'pickup', 'kds', 'delivery', 'zreport'].forEach(function (t) {
       const panel = $('staff-panel-' + t);
       if (panel) panel.classList.toggle('active', t === tab);
     });
@@ -210,6 +213,8 @@
   };
 
   window.switchManagerTab = function (tab) {
+    if (!window.CafeCloud.viewAllowed('manager')) return;
+    if (window.CafeCloud.isActive()) return activateManagerTabInternal(tab);
     if (tab === 'pnl') {
       const chk = window.FnBDB.checkPermission('PERM_VIEW_PNL', 'MANAGER');
       if (!chk.allowed) {
@@ -238,6 +243,8 @@
   }
 
   window.switchAdminTab = function (tab) {
+    if (!window.CafeCloud.viewAllowed('admin')) return;
+    if (window.CafeCloud.isActive() && tab === 'rbac') tab = 'accounts';
     uiState.activeAdminTab = tab;
     $('adminPageHeading').textContent = ADMIN_HEADINGS[tab];
     document.querySelectorAll('[data-admin-tab]').forEach(function (btn) {
@@ -245,7 +252,7 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active);
     });
-    ['general', 'rbac', 'sync', 'audit', 'taxconfig'].forEach(function (t) {
+    ['general', 'accounts', 'rbac', 'sync', 'audit', 'taxconfig'].forEach(function (t) {
       const panel = $('admin-panel-' + t);
       if (panel) panel.classList.toggle('active', t === tab);
     });
@@ -289,6 +296,16 @@
   };
 
   function requireManagerPinOrExecute(permId, reasonText, actionCallback, roleKeyOverride) {
+    if (window.CafeCloud.isActive()) {
+      const role = window.CafeCloud.actor().role;
+      const required = roleKeyOverride || 'CASHIER';
+      if (role === 'ADMIN' || role === required || role === 'MANAGER' && required !== 'ADMIN') {
+        actionCallback();
+      } else {
+        showToast('Thao tác cần vai trò phù hợp', 'Đăng nhập bằng tài khoản được cấp quyền.', 'warning');
+      }
+      return;
+    }
     const roleKey = roleKeyOverride || 'CASHIER';
     const check = window.FnBDB.checkPermission(permId, roleKey);
     if (check.allowed) {
@@ -339,14 +356,13 @@
     const st = window.FnBDB.getState();
     $('parkedCountText').textContent = String(st.heldOrders.length);
     $('kdsPendingTabBadge').textContent = st.kdsTickets.length + ' đơn chờ';
-    const occupied = st.tables.filter(table => table.status === 'OCCUPIED').length;
-    $('occupiedTableCountBadge').textContent = occupied + '/' + st.tables.length + ' bàn';
+
   }
 
   function renderStaffView() {
     renderPosCategoriesAndMenu();
     renderPosActiveCart();
-    renderFloorPlanTables();
+    operations.renderPickup();
     renderKdsWorkspace();
     renderZReportPanel();
     operations.renderDelivery();
@@ -368,11 +384,7 @@
     showToast('Đã chuyển kênh bán hàng (F3)', 'Kênh hiện tại: ' + (chLabels[channelCode] || channelCode) + ' — Tự động cập nhật định lượng bao bì BOM!', 'info');
   };
 
-  window.cycleBuzzerNumber = function () {
-    uiState.buzzerNumber = (uiState.buzzerNumber % 30) + 1;
-    window.FnBDB.setCartMeta({ buzzerNumber: uiState.buzzerNumber });
-    showToast('Đã đổi Số thẻ rung (Buzzer)', 'Thẻ rung báo khách hiện tại: #' + String(uiState.buzzerNumber).padStart(2, '0') + ' (đã gắn vào đơn)', 'info');
-  };
+  window.selectPickupChip = value => window.FnBDB.setCartMeta({ buzzerNumber: Number(value) || null });
 
   function renderPosCategoriesAndMenu() {
     const st = window.FnBDB.getState();
@@ -562,13 +574,6 @@
 
     const orderCodeEl = $('currentOrderCode');
     if (orderCodeEl) orderCodeEl.textContent = cart.orderNumber || '#093';
-
-    const tblText = $('selectedTableText');
-    if (tblText) tblText.textContent = cart.channel === 'DINE_IN' ? cart.tableName || 'Tại quầy' : 'Không dùng bàn';
-
-    const buzzerEl = $('selectedBuzzerText');
-    const activeBuzzer = cart.buzzerNumber || uiState.buzzerNumber;
-    if (buzzerEl) buzzerEl.textContent = String(activeBuzzer).padStart(2, '0');
 
     // Member Loyalty Bar
     const memNameEl = $('activeMemberName');
@@ -823,57 +828,37 @@
       .filter(function (ci) { return selectedUids.includes(ci.uid); })
       .map(function (ci) { return JSON.parse(JSON.stringify(ci)); });
 
-    // Checkout sub-bill cleanly via checkoutCustomOrder (CRIT-04 fix: records order, depletes BOM, pushes KDS, updates Z-Report & P&L!)
-    const completedSub = window.FnBDB.checkoutCustomOrder({
-      channel: st.activeCart.channel,
-      tableId: st.activeCart.tableId,
-      tableName: (st.activeCart.tableName || 'Tại quầy') + ' (Tách Bill)',
-      customerId: st.activeCart.customerId,
-      customerName: st.activeCart.customerName,
-      customerPhone: st.activeCart.customerPhone,
-      sharedMember: st.activeCart.sharedMember,
-      voucherCode: '',
-      items: splitItems
-    }, {
-      paymentMethod: 'CASH',
-      source: 'Thu ngân (Tách Bill F7)',
-      skipTableUpdate: true,
-      auditAction: 'SPLIT_BILL_CHECKOUT'
-    });
-
-    if (!completedSub) return confirmStoredOrder(null);
-
-    // Remove only the split items from original cart
-    st.activeCart.items = st.activeCart.items.filter(function (ci) { return !selectedUids.includes(ci.uid); });
-    window.FnBDB.setCartMeta({});
-    if (!await confirmStoredOrder(completedSub)) return;
-
+    const subCart = { ...st.activeCart, items: splitItems, voucherCode: '', manualDiscount: 0 };
+    const expectedTotal = window.FnBDB.computeCartSummary(subCart).grandTotalPayable;
     window.closeModal('splitBillModal');
-    showReceiptPreviewModal(completedSub, completedSub.total, 0);
-    showToast(
-      'Đã tách & thanh toán Bill phụ ' + completedSub.orderNumber + '!',
-      'Đã thu ' + formatVND(completedSub.total) + ' (gồm Topping), cộng quỹ Z-Report, trừ kho BOM và đẩy KDS. Các món còn lại vẫn giữ trong đơn gốc.',
-      'success'
-    );
-    renderAll();
+    openDynamicModal('Kiểm tra phần đơn tách',
+      '<p>' + splitItems.length + ' dòng món · ' + formatVND(expectedTotal) + '</p>',
+      '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Quay lại sửa đơn</button>' +
+      '<button type="button" class="btn-touch btn-primary" id="confirmCashSplit">Xác nhận thu tiền</button>');
+    $('confirmCashSplit').onclick = async event => {
+      event.currentTarget.disabled = true;
+      try {
+        let completed;
+        if (window.CafeCloud.isActive()) {
+          completed = await window.CafeCloud.splitCheckout(selectedUids, expectedTotal);
+        } else {
+          completed = window.FnBDB.checkoutCustomOrder(subCart, { paymentMethod: 'CASH', source: 'Thu ngân' });
+          if (completed) window.FnBDB.setCartMeta({ items: st.activeCart.items.filter(item => !selectedUids.includes(item.uid)) });
+        }
+        if (!await confirmStoredOrder(completed)) return;
+        window.closeModal('dynamicActionModal');
+        showReceiptPreviewModal(completed, completed.total, 0);
+      } catch (error) { showToast('Chưa thể tách đơn', error.message, 'warning'); }
+      finally { if ($('confirmCashSplit')) $('confirmCashSplit').disabled = false; }
+    };
   };
 
   // ============================================================================
   // HOLD / PARK ORDER (F8) - FIXED CRIT-05: NON-DESTRUCTIVE + SELECTABLE MODAL
   // ============================================================================
   window.holdCurrentOrder = function () {
-    const st = window.FnBDB.getState();
-    if (!st.activeCart.items.length) {
-      window.openParkedOrdersModal();
-      return;
-    }
-    const copy = JSON.parse(JSON.stringify(st.activeCart));
-    copy.parkedAt = new Date().toLocaleTimeString('vi-VN');
-    st.heldOrders = st.heldOrders || [];
-    st.heldOrders.unshift(copy);
-    window.FnBDB.clearCart();
-    showToast('Đã lưu tạm đơn hàng (F8)', 'Đơn ' + copy.orderNumber + ' (' + copy.items.length + ' món) đã được giữ trong danh sách Đơn lưu tạm.', 'info');
-    renderAll();
+    if (!window.FnBDB.getState().activeCart.items.length) return window.openParkedOrdersModal();
+    window.FnBDB.holdCart();
   };
 
   window.openParkedOrdersModal = function () {
@@ -914,36 +899,18 @@
   };
 
   window.restoreHeldOrderByIndex = function (idx) {
-    const st = window.FnBDB.getState();
-    if (!st.heldOrders || !st.heldOrders[idx]) return;
-
-    const restored = st.heldOrders.splice(idx, 1)[0];
-
-    // Park activeCart automatically if it currently has items (Fixes CRIT-05 data loss!)
-    if (st.activeCart && st.activeCart.items && st.activeCart.items.length > 0) {
-      const currentCopy = JSON.parse(JSON.stringify(st.activeCart));
-      currentCopy.parkedAt = new Date().toLocaleTimeString('vi-VN');
-      st.heldOrders.unshift(currentCopy);
-    }
-
-    window.FnBDB.setCartMeta(restored);
+    const order = window.FnBDB.getState().heldOrders[idx];
+    if (!order) return;
+    window.FnBDB.restoreHeldCart(order.orderId);
     window.closeModal('dynamicActionModal');
-    showToast('Đã khôi phục đơn ' + (restored.orderNumber || ''), 'Đơn lưu tạm đã được đưa vào giỏ hàng POS.', 'success');
-    renderAll();
   };
 
   window.deleteHeldOrderByIndex = function (idx) {
-    const st = window.FnBDB.getState();
-    if (!st.heldOrders || !st.heldOrders[idx]) return;
-    requireManagerPinOrExecute('PERM_VOID_ITEM', 'Xóa đơn lưu tạm khỏi hàng chờ F8', function () {
-      st.heldOrders.splice(idx, 1);
-      window.FnBDB.setCartMeta({});
-      if (st.heldOrders.length > 0) {
-        window.openParkedOrdersModal();
-      } else {
-        window.closeModal('dynamicActionModal');
-      }
-      showToast('Đã xóa đơn lưu tạm', 'Danh sách đơn lưu tạm đã được cập nhật.', 'warning');
+    const order = window.FnBDB.getState().heldOrders[idx];
+    if (!order) return;
+    requireManagerPinOrExecute('PERM_VOID_ITEM', 'Xóa đơn lưu tạm', function () {
+      window.FnBDB.deleteHeldCart(order.orderId);
+      window.closeModal('dynamicActionModal');
     }, 'CASHIER');
   };
 
@@ -990,11 +957,15 @@
     }
   }
 
-  async function completePayment(method, cashGiven, changeAmount) {
-    const completed = window.FnBDB.checkoutActiveCart({
-      paymentMethod: method, source: 'POS Thu Ngân', buzzerNumber: uiState.buzzerNumber
+  async function completePayment(method, cashGiven, changeAmount, buzzerNumber) {
+    let completed = window.FnBDB.checkoutActiveCart({
+      paymentMethod: method, source: 'POS Thu Ngân', buzzerNumber
     });
     if (!await confirmStoredOrder(completed)) return null;
+    if (window.CafeCloud?.isActive()) {
+      completed = window.FnBDB.getState().completedOrders.find(order => order.id === completed.id);
+      if (!completed) return null;
+    }
     const given = cashGiven ?? completed.total;
     const change = changeAmount ?? Math.max(0, given - completed.total);
     showReceiptPreviewModal(completed, given, change);
@@ -1010,12 +981,7 @@
         showToast('Giỏ hàng đang trống', 'Chọn món trước khi thanh toán.', 'warning');
         return;
       }
-      if (method === 'VIETQR') {
-        operations.showQr(summary, () => completePayment('VIETQR'));
-        return;
-      }
-      const completed = await completePayment(method, cashGiven, changeAmount);
-      if (completed) operations.publishCounter(operations.paymentSnapshot('CASH', 'PAID', completed, completed.total));
+      operations.showPayment(summary, method, chip => completePayment(method, cashGiven, changeAmount, chip));
     }, 'CASHIER');
   };
 
@@ -1105,179 +1071,6 @@
 
   // ============================================================================
   // FLOOR PLAN & MERGE TABLES (F4) - FIXED CRIT-06: REAL TABLE ITEMS + SELECTABLE MERGE MODAL
-  // ============================================================================
-  function renderFloorPlanTables() {
-    const st = window.FnBDB.getState();
-    const grid = $('floorplanTablesGrid');
-    if (!grid) return;
-
-    const statusLabelMap = {
-      OCCUPIED: { text: 'ĐANG PHỤC VỤ', cls: 'occupied', pill: 'danger' },
-      AVAILABLE: { text: 'BÀN TRỐNG', cls: 'available', pill: 'success' },
-      CLEANING: { text: 'ĐANG DỌN BÀN', cls: 'cleaning', pill: 'warning' },
-      RESERVED: { text: 'ĐÃ ĐẶT TRƯỚC', cls: 'reserved', pill: 'info' }
-    };
-
-    const zones = new Map();
-    for (const table of st.tables) {
-      if (!zones.has(table.zone)) zones.set(table.zone, []);
-      zones.get(table.zone).push(table);
-    }
-    grid.innerHTML = Array.from(zones, ([zone, tables]) => `
-      <section class="table-zone">
-        <h3>${escapeHtml(zone)} <span>${tables.length} bàn</span></h3>
-        <div class="zone-tables">
-          ${tables.map(tb => {
-            const meta = statusLabelMap[tb.status] || statusLabelMap.AVAILABLE;
-            const isCurrent = st.activeCart.tableId === tb.id;
-            const isPaid = st.completedOrders.some(order => order.id === tb.activeOrderId && order.isSessionOrder);
-            const itemsCount = (tb.activeItems || []).reduce((count, item) => count + item.qty, 0);
-            return `<article class="table-touch-card ${meta.cls}${isCurrent ? ' selected' : ''}"
-                oncontextmenu="window.onTableCardContextMenu(event, '${escapeHtml(tb.id)}')">
-              <div class="table-tile-head"><strong>${escapeHtml(tb.name.split(' (')[0])}</strong>
-                <span class="status-pill ${meta.pill}">${meta.text}</span></div>
-              <small>${tb.seats} ghế${isCurrent ? ' · Đang chọn' : ''}</small>
-              <div class="table-tile-detail">
-                ${tb.status === 'OCCUPIED' ? `<span>${itemsCount} món${tb.occupiedSince ? ' · Từ ' + escapeHtml(tb.occupiedSince) : ''}</span>
-                  <strong>${formatVND(tb.currentTotal)}${isPaid ? ' · Đã ghi đơn' : ''}</strong>` :
-                  '<span>' + (tb.status === 'AVAILABLE' ? 'Sẵn sàng đón khách' : meta.text) + '</span>'}
-              </div>
-              <div class="table-tile-actions">
-                <button type="button" class="btn-touch btn-primary" onclick="window.selectTableForPos('${escapeHtml(tb.id)}')">${isPaid ? 'Gọi thêm' : tb.status === 'OCCUPIED' ? 'Mở đơn' : 'Chọn bàn'}</button>
-                ${tb.status !== 'AVAILABLE' ? `<button type="button" class="btn-touch btn-outline" onclick="window.markTableAvailable('${escapeHtml(tb.id)}')">Trả bàn</button>` : ''}
-              </div></article>`;
-          }).join('')}
-        </div>
-      </section>`).join('');
-  }
-
-  window.selectTableForPos = function (tableId) {
-    const st = window.FnBDB.getState();
-    const tb = st.tables.find(function (t) { return t.id === tableId; });
-    if (!tb) return;
-
-    // If switching to an OCCUPIED table with activeItems, park current cart if needed and load table's activeItems!
-    if (tb.status === 'OCCUPIED' && !st.completedOrders.some(order => order.id === tb.activeOrderId && order.isSessionOrder) && tb.activeItems && tb.activeItems.length > 0 && st.activeCart.tableId !== tb.id) {
-      if (st.activeCart.items && st.activeCart.items.length > 0) {
-        const currentCopy = JSON.parse(JSON.stringify(st.activeCart));
-        currentCopy.parkedAt = new Date().toLocaleTimeString('vi-VN');
-        st.heldOrders = st.heldOrders || [];
-        st.heldOrders.unshift(currentCopy);
-      }
-      const clonedItems = JSON.parse(JSON.stringify(tb.activeItems)).map(function (it, idx) {
-        return Object.assign({ uid: 'TB-ITEM-' + Date.now() + '-' + idx, sugar: '100', ice: 'NORMAL', toppings: [], note: '' }, it);
-      });
-      window.FnBDB.setCartMeta({
-        orderId: tb.activeOrderId || st.activeCart.orderId,
-        customerId: null, customerName: 'Khách lẻ', customerPhone: '', customerTier: '', sharedMember: null, voucherCode: '',
-        channel: 'DINE_IN',
-        tableId: tb.id,
-        tableName: tb.name,
-        items: clonedItems
-      });
-      showToast('Đã nạp đơn của ' + tb.name, 'Đã nạp ' + clonedItems.length + ' dòng món đang phục vụ tại ' + tb.name + ' vào giỏ POS để gọi thêm hoặc thanh toán.', 'success');
-    } else {
-      window.FnBDB.setCartMeta({
-        channel: 'DINE_IN',
-        tableId: tb.id,
-        tableName: tb.name
-      });
-      showToast('Đã chọn ' + tb.name, 'Đơn hàng trên POS đã gắn với ' + tb.name + ' (' + tb.zone + ').', 'success');
-    }
-
-    window.switchStaffTab('pos');
-  };
-
-  window.markTableAvailable = function (tableId) {
-    const st = window.FnBDB.getState();
-    const tb = st.tables.find(function (t) { return t.id === tableId; });
-    if (!tb) return;
-    tb.status = 'AVAILABLE';
-    tb.currentTotal = 0;
-    tb.activeOrderId = null;
-    tb.activeItems = [];
-    if (st.activeCart && st.activeCart.tableId === tb.id) {
-      window.FnBDB.setCartMeta({ tableId: 'TB-02', tableName: 'Bàn 02' });
-    } else {
-      window.FnBDB.setCartMeta({});
-    }
-    showToast('Đã dọn & mở trống ' + tb.name, tb.name + ' đã chuyển sang trạng thái Bàn trống sẵn sàng đón khách.', 'info');
-  };
-
-  window.openMergeTablesModal = function (preselectSourceId) {
-    const st = window.FnBDB.getState();
-    const occupied = (st.tables || []).filter(function (t) { return t.status === 'OCCUPIED'; });
-    if (occupied.length < 2) {
-      showToast('Cần ít nhất 2 bàn đang có khách', 'Hiện chỉ có ' + occupied.length + ' bàn đang phục vụ để gộp.', 'warning');
-      return;
-    }
-
-    const defaultSource = preselectSourceId || occupied[1].id;
-    const defaultTarget = occupied.find(function (t) { return t.id !== defaultSource; }).id;
-
-    const optionsSource = occupied.map(function (t) {
-      return '<option value="' + escapeHtml(t.id) + '"' + (t.id === defaultSource ? ' selected' : '') + '>' + escapeHtml(t.name) + ' (' + formatVND(t.currentTotal) + ' - ' + (t.activeItems ? t.activeItems.length : 0) + ' món)</option>';
-    }).join('');
-    const optionsTarget = occupied.map(function (t) {
-      return '<option value="' + escapeHtml(t.id) + '"' + (t.id === defaultTarget ? ' selected' : '') + '>' + escapeHtml(t.name) + ' (' + formatVND(t.currentTotal) + ' - ' + (t.activeItems ? t.activeItems.length : 0) + ' món)</option>';
-    }).join('');
-
-    openDynamicModal(
-      '🔗 GỘP BÀN & GỘP DANH SÁCH MÓN TRÊN SƠ ĐỒ BÀN (F4)',
-      '<div style="display:flex; flex-direction:column; gap:14px;">' +
-        '<div>' +
-          '<label style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">1. Chọn Bàn Nguồn (Sẽ chuyển toàn bộ món &amp; trả trống bàn này):</label>' +
-          '<select id="mergeSourceTableSelect" class="search-input" style="padding:0 12px;">' + optionsSource + '</select>' +
-        '</div>' +
-        '<div>' +
-          '<label style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">2. Chọn Bàn Đích (Nhận toàn bộ món gộp chung 1 hóa đơn):</label>' +
-          '<select id="mergeTargetTableSelect" class="search-input" style="padding:0 12px;">' + optionsTarget + '</select>' +
-        '</div>' +
-      '</div>',
-      '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Hủy</button>' +
-      '<button type="button" class="btn-touch btn-primary" onclick="window.confirmMergeSelectedTables()">✓ Xác Nhận Gộp 2 Bàn</button>'
-    );
-  };
-
-  window.confirmMergeSelectedTables = function () {
-    const srcId = $('mergeSourceTableSelect') ? $('mergeSourceTableSelect').value : '';
-    const dstId = $('mergeTargetTableSelect') ? $('mergeTargetTableSelect').value : '';
-    if (!srcId || !dstId || srcId === dstId) {
-      showToast('Chọn sai bàn gộp!', 'Bàn nguồn và Bàn đích phải là 2 bàn khác nhau.', 'warning');
-      return;
-    }
-    const st = window.FnBDB.getState();
-    const source = st.tables.find(function (t) { return t.id === srcId; });
-    const target = st.tables.find(function (t) { return t.id === dstId; });
-    if (!source || !target) return;
-
-    const beforeTotal = target.currentTotal;
-    target.currentTotal += source.currentTotal;
-    target.guestCount = (target.guestCount || 2) + (source.guestCount || 2);
-    target.activeItems = (target.activeItems || []).concat(JSON.parse(JSON.stringify(source.activeItems || [])));
-
-    source.status = 'AVAILABLE';
-    source.currentTotal = 0;
-    source.activeOrderId = null;
-    source.activeItems = [];
-
-    window.FnBDB.addAuditLog(
-      'Thu ngân POS',
-      'CASHIER',
-      'MERGE_TABLES',
-      source.name + ' -> ' + target.name,
-      'Gộp bàn & danh sách món từ ' + source.name + ' vào ' + target.name + ' -> Tổng bill gộp: ' + formatVND(target.currentTotal) + ' (' + target.activeItems.length + ' dòng món)',
-      { targetTable: target.name, totalBefore: beforeTotal, mergedFrom: source.name },
-      { targetTable: target.name, totalAfter: target.currentTotal, totalItemLines: target.activeItems.length }
-    );
-    window.FnBDB.setCartMeta({});
-    window.closeModal('dynamicActionModal');
-    showToast('Đã gộp bàn thành công!', 'Đã gộp món và bill của ' + source.name + ' sang ' + target.name + ' (Tổng mới: ' + formatVND(target.currentTotal) + ').', 'success');
-    renderAll();
-  };
-
-  // ============================================================================
-  // KDS BARISTA DISPLAY SYSTEM (FIXED MED-04: CUP STICKER SEQUENCE + REAL GRAB ORDER)
   // ============================================================================
   function kdsTiming(createdAt, now) {
     const elapsed = Math.max(0, Math.floor((now - createdAt) / 1000));
@@ -1436,6 +1229,7 @@
   };
 
   window.simulateIncomingGrabOrder = async function () {
+    if (window.CafeCloud.isActive()) return showToast('Đơn thử chỉ có trong dữ liệu mẫu', '', 'info');
     const completed = window.FnBDB.checkoutCustomOrder({
       channel: 'GRABFOOD',
       tableName: 'GrabFood Delivery',
@@ -1616,6 +1410,7 @@
     $('qrCartTotalAmount').textContent = formatVND(summary.grandTotalPayable);
     $('qrReviewButton').disabled = summary.totalQty === 0;
     operations.renderCounter();
+    operations.renderPickup();
   }
 
   window.setQrCategoryFilter = function (category) {
@@ -1804,6 +1599,20 @@
       || '<tr><td colspan="4">Chưa có đơn ghi nhận.</td></tr>';
   }
 
+  function filterIngredients(items, key) {
+    const category = $(key + 'Category');
+    const search = $(key + 'Search');
+    if (!category || !search) return items;
+    const selected = category.value;
+    const groups = Array.from(new Set(items.map(item => item.category))).sort((a,b) => a.localeCompare(b,'vi'));
+    category.innerHTML = '<option value="">Tất cả nhóm</option>' + groups.map(group =>
+      '<option value="' + escapeHtml(group) + '">' + escapeHtml(group) + '</option>').join('');
+    category.value = groups.includes(selected) ? selected : '';
+    const query = search.value.trim().toLocaleLowerCase('vi');
+    return items.filter(item => (!category.value || item.category === category.value) &&
+      (item.name + ' ' + item.sku).toLocaleLowerCase('vi').includes(query));
+  }
+
   function renderMarketPriceAndBomPanel() {
     const st = window.FnBDB.getState();
     const inv = window.FnBDB.getInventoryAndMarketAnalysis();
@@ -1814,7 +1623,7 @@
 
     const mktBody = $('marketPriceTableBody');
     if (mktBody) {
-      mktBody.innerHTML = inv.items.map(function (raw) {
+      mktBody.innerHTML = filterIngredients(inv.items, 'marketFilter').map(function (raw) {
         const creepSign = raw.priceCreepPct > 0 ? '▲ +' : '';
         const badgeCls = raw.isPriceCreepAlert ? 'danger' : (raw.priceCreepPct > 0 ? 'warning' : 'success');
         return (
@@ -2019,7 +1828,7 @@
     const body = $('inventoryAvtTableBody');
     if (!body) return;
 
-    body.innerHTML = inv.items.map(function (r) {
+    body.innerHTML = filterIngredients(inv.items, 'stockFilter').map(function (r) {
       const statusPill = r.isLowStock
         ? '<span class="status-pill danger">🚨 Chạm ngưỡng tối thiểu</span>'
         : (r.isHighVarianceAlert
@@ -2029,13 +1838,14 @@
       return (
         '<tr>' +
           '<td class="mono" style="font-weight:700;">' + escapeHtml(r.sku) + '</td>' +
-          '<td><strong>' + escapeHtml(r.name) + '</strong></td>' +
+          '<td><strong>' + escapeHtml(r.name) + '</strong><br><small>' + escapeHtml(r.category) + '</small><br>' +
+            '<button class="util-btn" type="button" onclick="window.editIngredient(\'' + escapeHtml(r.id) + '\')">Cấu hình</button></td>' +
           '<td class="mono">' + r.openingStock + ' ' + escapeHtml(r.stockUnit) + '</td>' +
           '<td class="mono">+' + r.purchasedStock + ' ' + escapeHtml(r.stockUnit) + '</td>' +
           '<td class="mono" style="color:var(--status-info); font-weight:700;">-' + r.theoreticalUsed + ' ' + escapeHtml(r.stockUnit) + '</td>' +
           '<td class="mono">' + r.theoreticalEnding + ' ' + escapeHtml(r.stockUnit) + '</td>' +
           '<td>' +
-            '<input type="number" min="0" step="0.5" class="market-price-input mono" style="width:95px;" value="' + r.actualPhysicalCount + '" ' +
+            '<input type="number" min="0" step="0.000001" class="market-price-input mono" style="width:95px;" value="' + r.actualPhysicalCount + '" ' +
               'onchange="window.onPhysicalStocktakeChange(\'' + escapeHtml(r.id) + '\', this.value)" /> ' +
             '<span style="font-size:11px;">' + escapeHtml(r.stockUnit) + '</span>' +
           '</td>' +
@@ -2048,7 +1858,32 @@
     }).join('');
   }
 
-  window.onPhysicalStocktakeChange = function (rawId, newActualVal) {
+  window.editIngredient = function (id) {
+    const materials = window.FnBDB.getState().rawMaterials;
+    const raw = materials.find(item => item.id === id);
+    if (!raw) return;
+    const groups = [...new Set(materials.map(item => item.category))];
+    openDynamicModal('Cấu hình nguyên liệu · ' + raw.name,
+      `<form id="ingredientProfile" class="ops-form modal-ops-form">
+        <label>Nhóm nguyên liệu<select name="category">${groups.map(group => `<option${group === raw.category ? ' selected' : ''}>${escapeHtml(group)}</option>`).join('')}</select></label>
+        <label>Ngưỡng tồn (${escapeHtml(raw.stockUnit)})<input type="number" min="0" max="100000" step="0.000001" required name="minThreshold" value="${raw.minThreshold}"></label>
+        <label class="form-note">Nhà cung cấp<input name="supplierName" maxlength="120" value="${escapeHtml(raw.supplierName)}"></label>
+        <p class="form-note">Đơn vị ${escapeHtml(raw.stockUnit)} được dùng trong định lượng và sổ kho.</p><output aria-live="polite"></output>
+      </form>`,
+      '<button type="submit" form="ingredientProfile" class="btn-touch btn-primary">Lưu cấu hình</button>');
+    $('ingredientProfile').onsubmit = async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = Object.fromEntries(new FormData(form));
+      try {
+        window.FnBDB.updateIngredientProfile(id, {...data, minThreshold: Number(data.minThreshold)});
+        await window.FnBSQL.flush();
+        window.closeModal('dynamicActionModal');
+      } catch (failure) { form.querySelector('output').textContent = failure.message; }
+    };
+  };
+
+  window.onPhysicalStocktakeChange = async function (rawId, newActualVal) {
     const parsed = parsePositiveNumberStrict(newActualVal, true);
     if (parsed === null) {
       showToast('Số lượng kiểm kê không hợp lệ!', 'Không được xóa trắng, nhập chữ hoặc số âm. Đã khôi phục số tồn thực tế cũ.', 'danger');
@@ -2061,7 +1896,8 @@
       reason: 'Kiểm kê thực tế trên bảng Quản lý Kho'
     });
     if (updated) {
-      showToast('Đã cập nhật Tồn thực tế kiểm kê!', 'Chênh lệch hao hụt (AvT Variance) của ' + updated.name + ' đã tự động kết chuyển vào Dòng số 5 của Báo cáo P&L.', 'info');
+      try { await window.FnBSQL.flush(); } catch { return; }
+      showToast('Đã cập nhật tồn thực tế', 'Chênh lệch hao hụt (AvT Variance) của ' + updated.name + ' đã tự động kết chuyển vào Dòng số 5 của Báo cáo P&L.', 'info');
     }
   };
 
@@ -2307,6 +2143,7 @@
   // ============================================================================
   function renderAdminView() {
     if (uiState.activeAdminTab === 'general') operations.renderSettings();
+    if (uiState.activeAdminTab === 'accounts') window.CafeCloud.renderAccounts();
     const st = window.FnBDB.getState();
 
     // 4A. RBAC Matrix
@@ -2453,6 +2290,7 @@
 
   window.resetAllPrototypeData = async function () {
     if (!window.confirm('Xóa đơn, báo giá và thay đổi đã lưu trên trình duyệt này để nạp lại dữ liệu mẫu?')) return;
+    if (window.CafeCloud.isActive()) return;
     window.FnBDB.resetDemoData();
     try { await window.FnBSQL.flush(); } catch { return; }
     showToast('Đã khôi phục Dữ liệu gốc Demo!', 'Toàn bộ Menu, Tồn kho, Giá thị trường và Báo cáo P&L đã trở về trạng thái chuẩn đã vá lỗi.', 'info');
@@ -2519,7 +2357,6 @@
     };
     if (kind === 'PRODUCT') window.onProductCardContextMenu(fakeEvent, id);
     else if (kind === 'CART') window.onCartItemContextMenu(fakeEvent, id);
-    else if (kind === 'TABLE') window.onTableCardContextMenu(fakeEvent, id);
   };
 
   window.onProductCardContextMenu = function (ev, itemId) {
@@ -2583,23 +2420,6 @@
     ]);
   };
 
-  window.onTableCardContextMenu = function (ev, tableId) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    const st = window.FnBDB.getState();
-    const tb = st.tables.find(function (t) { return t.id === tableId; });
-    if (!tb) return;
-
-    showCustomContextMenu(ev.clientX, ev.clientY, tb.name + ' (' + tb.zone + ')', [
-      { label: '🖥️ Mở đơn / Chọn bàn này trên POS', action: function () { window.selectTableForPos(tb.id); } },
-      { label: '🔗 Gộp bàn này với bàn khác...', action: function () { window.openMergeTablesModal(tb.id); } },
-      { label: '🧹 Đánh dấu Đã dọn xong / Bàn trống', action: function () { window.markTableAvailable(tb.id); } }
-    ]);
-  };
-
-  // ============================================================================
-  // 11. GLOBAL KEYBOARD SHORTCUTS (F1 - F12, TAB, ENTER, +/-, DEL, ESC)
-  // ============================================================================
   function initKeyboardAndSearchEvents() {
     document.addEventListener('click', function () {
       hideCustomContextMenu();
@@ -2679,7 +2499,7 @@
       if (ev.key === 'F4') {
         ev.preventDefault();
         window.switchRole('staff');
-        window.switchStaffTab(uiState.activeStaffTab === 'tables' ? 'pos' : 'tables');
+        window.switchStaffTab(uiState.activeStaffTab === 'pickup' ? 'pos' : 'pickup');
         return;
       }
       if (ev.key === 'F5') {
@@ -2726,9 +2546,7 @@
 
       if (ev.key === 'Escape') {
         hideCustomContextMenu();
-        document.querySelectorAll('.modal-backdrop.open').forEach(function (m) {
-          m.classList.remove('open');
-        });
+        document.querySelectorAll('.modal-backdrop.open').forEach(modal => window.closeModal(modal.id));
         if (uiState.searchQuery) {
           uiState.searchQuery = '';
           if ($('posSearchInput')) $('posSearchInput').value = '';
@@ -2804,17 +2622,11 @@
       if (roleParam === 'customer' && params.get('view') === 'guest') {
         document.body.classList.add('guest-display');
       }
-      if (roleParam === 'customer' && params.get('table')) {
-        const table = params.get('table');
-        if (Array.from($('qrTableSelector').options).some(option => option.value === table)) {
-          uiState.qrTableName = $('qrTableSelector').value = table;
-        }
-      }
       if (tabParam) {
         if (uiState.activeRole === 'customer' && tabParam === 'counter') uiState.customerTab = 'counter';
-        if (uiState.activeRole === 'staff' && ['pos', 'tables', 'kds', 'delivery', 'zreport'].includes(tabParam)) uiState.activeStaffTab = tabParam;
+        if (uiState.activeRole === 'staff' && ['pos', 'pickup', 'kds', 'delivery', 'zreport'].includes(tabParam)) uiState.activeStaffTab = tabParam;
         if (uiState.activeRole === 'manager' && ['dashboard', 'catalog', 'market-bom', 'inventory', 'payroll', 'pnl'].includes(tabParam)) uiState.activeManagerTab = tabParam;
-        if (uiState.activeRole === 'admin' && ['general', 'rbac', 'sync', 'audit', 'taxconfig'].includes(tabParam)) uiState.activeAdminTab = tabParam;
+        if (uiState.activeRole === 'admin' && ['general', 'accounts', 'rbac', 'sync', 'audit', 'taxconfig'].includes(tabParam)) uiState.activeAdminTab = tabParam;
       }
     } catch (e) {
       // ignore
@@ -2836,6 +2648,8 @@
 
     initKeyboardAndSearchEvents();
     bindItemEditor();
+    ['marketFilterCategory','marketFilterSearch'].forEach(id => $(id).addEventListener('input', renderMarketPriceAndBomPanel));
+    ['stockFilterCategory','stockFilterSearch'].forEach(id => $(id).addEventListener('input', renderInventoryAvtPanel));
     $('ledgerFilters').addEventListener('change', renderSalesLedger);
     window.addEventListener('fnb-sql-commit', function () {
       if (uiState.activeRole === 'manager') {
@@ -2849,6 +2663,18 @@
     if (uiState.activeRole === 'staff') window.switchStaffTab(uiState.activeStaffTab);
     if (uiState.activeRole === 'manager') activateManagerTabInternal(uiState.activeManagerTab);
     if (uiState.activeRole === 'admin') window.switchAdminTab(uiState.activeAdminTab);
+    window.CafeCloud.bind({
+      enter(role) {
+        const view = role === 'ADMIN' ? 'admin' : role === 'MANAGER' ? 'manager' : 'staff';
+        if (role === 'BARISTA') uiState.activeStaffTab = 'kds';
+        if (role === 'ADMIN') uiState.activeAdminTab = 'accounts';
+        applyRoleUiSwitch(view);
+        if (view === 'staff') window.switchStaffTab(uiState.activeStaffTab);
+        if (view === 'manager') activateManagerTabInternal(uiState.activeManagerTab);
+        if (view === 'admin') window.switchAdminTab(uiState.activeAdminTab);
+      },
+      toast: showToast, modal: openDynamicModal, escape: escapeHtml, pickup: operations.renderPickup
+    });
     startLiveTimers();
   }
 

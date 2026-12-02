@@ -1793,6 +1793,7 @@
   // 2. CORE ENGINE & REACTIVE STORE (window.FnBDB)
   // ============================================================================
   let state = null;
+  let cloudMode = false;
   const subscribers = new Set();
   let lastOrderError = '';
 
@@ -1822,6 +1823,7 @@
 
   async function initialize(onError) {
     state = await global.FnBSQL.init(loadLegacyState, function (updatedState) {
+      if (cloudMode) return;
       state = updatedState;
       notifySubscribers('SQL_SYNC', {});
     }, onError);
@@ -1829,7 +1831,7 @@
   }
 
   function saveToStorage(eventTag, payload) {
-    global.FnBSQL.save(state, eventTag === 'DEMO_DATA_RESET');
+    if (!cloudMode) global.FnBSQL.save(state, eventTag === 'DEMO_DATA_RESET');
     notifySubscribers(eventTag || 'MUTATION', payload || {});
   }
 
@@ -2580,7 +2582,7 @@
       existing.qty += qty;
     } else {
       state.activeCart.items.push({
-        uid: 'CI-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        uid: opts.lineId || 'CI-' + global.crypto.randomUUID(),
         itemId: item.id,
         sku: item.sku,
         name: item.name,
@@ -2661,7 +2663,7 @@
       orderId: 'DRAFT-' + global.crypto.randomUUID(),
       orderNumber: '#' + String(nextNum).padStart(3, '0'),
       channel: state.activeCart.channel || 'DINE_IN',
-      tableId: null,
+      tableId: null, buzzerNumber: null,
       tableName: 'Tại quầy',
       customerId: null,
       customerName: 'Khách lẻ',
@@ -2711,6 +2713,62 @@
    * Ensures exact 6-decimal BOM inventory depletion, KDS push, Z-Report cash tracking,
    * Loyalty points, and Audit Logging without ever touching state.activeCart unless requested.
    */
+  function pickupEstimate(quantity) {
+    const waiting = state.kdsTickets.reduce((all, ticket) => all + ticket.items.reduce((n, item) => n + item.qty, 0), 0);
+    return Date.now() + Math.max(4, Math.ceil((waiting + quantity) / 3) * 2) * 60000;
+  }
+
+  function pickupChipOptions() {
+    const busy = new Set(state.completedOrders.filter(order => order.pickupStatus && order.pickupStatus !== 'COLLECTED').map(order => order.buzzerNumber));
+    return Array.from({length: 30}, (_, index) => index + 1).filter(chip => !busy.has(chip));
+  }
+
+  function collectPickup(id) {
+    const order = state.completedOrders.find(entry => entry.id === id);
+    if (!order || order.pickupStatus !== 'READY') return null;
+    order.pickupStatus = 'COLLECTED';
+    order.collectedAt = Date.now();
+    saveToStorage('PICKUP_COLLECTED');
+    return order;
+  }
+
+  function upsertDemoMember(input, id) {
+    const phone = String(input.phone || '').trim().replace(/^(?:\+84|84)/, '0');
+    const name = String(input.name || '').trim();
+    const rules = { MEMBER: 0, SILVER: 0, GOLD: 5, DIAMOND: 10 };
+    if (!/^0[0-9]{9,10}$/.test(phone) || name.length < 2 || name.length > 100 || !Object.hasOwn(rules,input.tier)) throw new Error('Kiểm tra tên, số điện thoại và hạng.');
+    if (state.loyaltyMembers.some(member => member.phone === phone && member.id !== id)) throw new Error('Số điện thoại đã có hồ sơ.');
+    const member = state.loyaltyMembers.find(entry => entry.id === id) || { id: 'CUS-' + global.crypto.randomUUID(), points: 0, totalSpent: 0 };
+    Object.assign(member, { phone, name, tier: input.tier, discountPct: rules[input.tier] });
+    if (!id) state.loyaltyMembers.push(member);
+    saveToStorage('DEMO_VIP_UPDATED');
+    return member;
+  }
+
+  function holdCart() {
+    if (!state.activeCart.items.length) return null;
+    const order = { ...state.activeCart, parkedAt: localDateTime() };
+    state.heldOrders.unshift(order);
+    clearCart(false);
+    saveToStorage('DRAFT_HELD');
+    return order;
+  }
+
+  function restoreHeldCart(id) {
+    const index = state.heldOrders.findIndex(entry => entry.orderId === id);
+    if (index < 0) return null;
+    const [restored] = state.heldOrders.splice(index, 1);
+    if (state.activeCart.items.length) state.heldOrders.unshift({ ...state.activeCart, parkedAt: localDateTime() });
+    state.activeCart = restored;
+    saveToStorage('DRAFT_RESTORED');
+    return restored;
+  }
+
+  function deleteHeldCart(id) {
+    state.heldOrders = state.heldOrders.filter(entry => entry.orderId !== id);
+    saveToStorage('DRAFT_REMOVED');
+  }
+
   function executeCheckoutForSummary(summary, paymentOptions) {
     lastOrderError = '';
     if (!summary?.cart?.items?.length) return null;
@@ -2718,7 +2776,7 @@
     const payMethod = opts.paymentMethod || summary.cart.paymentMethod || 'CASH';
     const sourceLabel = opts.source || 'POS Thu ngân';
     const orderNum = '#' + String(93 + state.completedOrders.length).padStart(3, '0');
-    const orderId = 'ORD-' + global.crypto.randomUUID();
+    const orderId = 'ORD-' + (opts.operationId || global.crypto.randomUUID());
     const channel = state.modifiers.channels.find(entry => entry.code === summary.cart.channel);
     const payment = state.modifiers.paymentMethods.find(entry => entry.code === payMethod);
     if (!channel || !payment) {
@@ -2726,6 +2784,15 @@
       return null;
     }
 
+    const pickup = ['DINE_IN', 'TAKEAWAY'].includes(channel.code);
+    const freeChips = pickup ? pickupChipOptions() : [];
+    const chosenChip = Number(summary.cart.buzzerNumber || opts.buzzerNumber);
+    const chip = pickup ? (chosenChip || freeChips[0]) : null;
+    if (pickup && !freeChips.includes(chip)) {
+      lastOrderError = 'Chip rung đã được dùng hoặc đã hết. Chọn một chip đang trống.';
+      return null;
+    }
+    const eta = pickup ? pickupEstimate(summary.totalQty) : null;
     const consumption = new Map();
     for (const item of summary.cart.items) {
       const product = state.menuItems.find(entry => entry.id === item.itemId);
@@ -2760,7 +2827,7 @@
       product.soldCountToday = (product.soldCountToday || 0) + item.qty;
     });
     const serviceLocation = channel.code === 'DINE_IN'
-      ? summary.cart.tableName || 'Tại quầy'
+      ? 'Tại quầy'
       : channel.code === 'TAKEAWAY' ? 'Mang đi' : channel.label.split(' (')[0];
 
     // 2. Push new ticket to KDS
@@ -2773,7 +2840,7 @@
       createdAt: Date.now(),
       status: 'NEW',
       cashierName: sourceLabel,
-      buzzerNumber: opts.buzzerNumber || summary.cart.buzzerNumber || null,
+      buzzerNumber: chip, estimatedReadyAt: eta,
       items: summary.cart.items.map(function (ci) {
         return {
           itemId: ci.itemId,
@@ -2804,7 +2871,7 @@
       customerPhone: summary.cart.customerPhone || '',
       paymentMethod: payMethod,
       ...(summary.cart.sharedMember ? { sharedMemberId: summary.cart.sharedMember.id, loyaltyEndpoint: summary.cart.sharedMember.endpoint, loyaltySynced: false } : {}),
-      buzzerNumber: opts.buzzerNumber || summary.cart.buzzerNumber || null,
+      buzzerNumber: chip, estimatedReadyAt: eta, pickupStatus: pickup ? 'PREPARING' : null,
       subtotal: summary.subtotal,
       discount: summary.totalDiscount,
       netBeforeTax: summary.netBeforeTax,
@@ -2850,18 +2917,6 @@
         const addedPts = Math.floor(summary.grandTotalPayable / 10000);
         mem.points += addedPts;
         mem.totalSpent += summary.grandTotalPayable;
-      }
-    }
-
-    // Update table if Dine-in & not split sub-bill
-    if (!opts.skipTableUpdate && summary.cart.channel === 'DINE_IN' && summary.cart.tableId) {
-      const tb = state.tables.find(function (t) { return t.id === summary.cart.tableId; });
-      if (tb) {
-        tb.status = 'OCCUPIED';
-        tb.activeOrderId = completedOrder.id;
-        tb.currentTotal = completedOrder.total;
-        tb.occupiedSince = pad(now.getHours()) + ':' + pad(now.getMinutes());
-        tb.activeItems = JSON.parse(JSON.stringify(summary.cart.items));
       }
     }
 
@@ -3062,6 +3117,11 @@
     const idx = state.kdsTickets.findIndex(function (k) { return k.id === kdsId; });
     if (idx === -1) return null;
     const ticket = state.kdsTickets.splice(idx, 1)[0];
+    const pickupOrder = state.completedOrders.find(order => order.id === ticket.orderId && order.pickupStatus === 'PREPARING');
+    if (pickupOrder) {
+      pickupOrder.pickupStatus = 'READY';
+      pickupOrder.readyAt = Date.now();
+    }
     if (state.delivery?.[ticket.orderId]?.status === 'PREPARING') {
       Object.assign(state.delivery[ticket.orderId], { status: 'READY', updatedAt: localDateTime() });
     }
@@ -3338,6 +3398,20 @@
     saveToStorage('CATALOG_UPDATED');
   }
 
+  function updateIngredientProfile(id, input) {
+    const raw = getRawMaterialById(id);
+    const groups = new Set(state.rawMaterials.map(material => material.category));
+    if (!raw || !groups.has(input.category) || !Number.isFinite(input.minThreshold) || input.minThreshold < 0 || input.minThreshold > 100000) {
+      throw new Error('Chọn nhóm và nhập ngưỡng tồn hợp lệ.');
+    }
+    const before = { category: raw.category, minThreshold: raw.minThreshold, supplierName: raw.supplierName };
+    const patch = { category: input.category, minThreshold: input.minThreshold, supplierName: String(input.supplierName || '').trim().slice(0,120) };
+    Object.assign(raw, patch);
+    addAuditLog('Quản lý cửa hàng','MANAGER','INGREDIENT_PROFILE',id,'Đã cập nhật phân loại hoặc ngưỡng tồn.',before,patch);
+    saveToStorage('INGREDIENT_UPDATED');
+    return raw;
+  }
+
   function saveStoreSettings(settings) {
     state.storeSettings = settings;
     saveToStorage('SETTINGS_UPDATED');
@@ -3367,6 +3441,11 @@
   // Expose Public API on window.FnBDB
   global.FnBDB = {
     initialize: initialize,
+    replaceFromCloud: function (next) {
+      cloudMode = true;
+      state = next;
+      notifySubscribers('CLOUD_SYNC', {});
+    },
     getState: function () { return state; },
     getLastOrderError: function () { return lastOrderError; },
     subscribe: function (callback) {
@@ -3378,7 +3457,8 @@
     },
     formatVND: formatVND,
     resetDemoData: resetDemoData,
-    activeOffers, saveOffer, saveCatalogItem, setProductArchived, saveStoreSettings, saveDelivery, acknowledgeLoyalty,
+    pickupEstimate, pickupChipOptions, collectPickup, upsertDemoMember, holdCart, restoreHeldCart, deleteHeldCart,
+    activeOffers, saveOffer, updateIngredientProfile, saveCatalogItem, setProductArchived, saveStoreSettings, saveDelivery, acknowledgeLoyalty,
 
     // Calculators
     calculateItemRecipeCost: calculateItemRecipeCost,

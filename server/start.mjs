@@ -8,9 +8,9 @@ const database = new DatabaseSync(process.env.CAFE_SQLITE_FILE || 'cafe-shared.s
 database.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000;');
 const execute = ({ sql, args }) => {
   const prepared = database.prepare(sql);
-  if (/^SELECT\b/i.test(sql)) return { rows: prepared.all(...args) };
-  prepared.run(...args);
-  return { rows: [] };
+  if (/^SELECT\b/i.test(sql) || /\bRETURNING\b/i.test(sql)) return { rows: prepared.all(...args) };
+  const result = prepared.run(...args);
+  return { rows: [], rowsAffected: Number(result.changes) };
 };
 const batch = statements => {
   database.exec('BEGIN IMMEDIATE');

@@ -6,7 +6,7 @@
   <title>Quầy Cà Phê · POS &amp; Quản lý</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="workspace.css?v=4" />
-  <link rel="stylesheet" href="operations.css" />
+  <link rel="stylesheet" href="operations.css?v=5" />
 </head>
 <body>
   <div class="app-shell">
@@ -46,6 +46,8 @@
 
       <!-- Global Utilities -->
       <div class="top-utilities">
+        <button type="button" class="util-btn" id="btnAccount" onclick="window.openStaffLogin()">Đăng nhập</button>
+        <span class="connection-badge" id="connectionBadge" hidden></span>
         <button type="button" class="util-btn" onclick="window.openGeneralSettings()">Cài đặt</button>
         <button type="button" class="util-btn" id="btnMultiWindowSync" onclick="window.openDualWindow && window.openDualWindow()" title="Mở cửa sổ phụ CFD / KDS đồng bộ Realtime qua BroadcastChannel">
           <span>Mở màn hình quầy</span>
@@ -78,11 +80,7 @@
               <span>Nhận đơn</span>
               <span class="kbd-badge">F1</span>
             </button>
-            <button type="button" class="sub-tab-btn" data-staff-tab="tables" onclick="window.switchStaffTab && window.switchStaffTab('tables')">
-              <span>Bàn</span>
-              <span class="kbd-badge">F4</span>
-              <span class="status-pill info" id="occupiedTableCountBadge">5/16 Bàn</span>
-            </button>
+            <button type="button" class="sub-tab-btn" data-staff-tab="pickup" onclick="window.switchStaffTab('pickup')">Chip rung</button>
             <button type="button" class="sub-tab-btn" data-staff-tab="kds" onclick="window.switchStaffTab && window.switchStaffTab('kds')">
               <span>Pha chế</span>
               <span class="status-pill warning" id="kdsPendingTabBadge">3 đơn chờ</span>
@@ -152,7 +150,7 @@
                 </div>
                 <div class="channel-pill-group" id="posChannelGroup" role="group" aria-label="Hình thức phục vụ" title="Phím tắt F3 để chuyển nhanh hình thức đơn">
                   <button type="button" class="channel-pill-btn active" data-channel="DINE_IN" onclick="window.setOrderChannel && window.setOrderChannel('DINE_IN')">
-                    <span>Tại quán</span>
+                    <span>Tại quầy</span>
                   </button>
                   <button type="button" class="channel-pill-btn" data-channel="TAKEAWAY" onclick="window.setOrderChannel && window.setOrderChannel('TAKEAWAY')">
                     <span>Mang đi</span>
@@ -165,12 +163,8 @@
                   </button>
                 </div>
                 <div class="order-context">
-                  <button type="button" class="table-select-btn" id="btnPickTable" onclick="window.switchStaffTab('tables')">
-                    <small>Vị trí</small><strong id="selectedTableText"></strong>
-                  </button>
-                  <button type="button" class="table-select-btn" id="btnPickBuzzer" onclick="window.cycleBuzzerNumber()" title="Đổi số thẻ rung">
-                    <small>Thẻ rung</small><strong>#<span id="selectedBuzzerText"></span></strong>
-                  </button>
+                  <label class="chip-select-label">Chip giao cho khách<select id="posChipSelect" aria-label="Chip giao cho khách" onchange="window.selectPickupChip(this.value)"></select></label>
+                  <div class="chip-estimate"><small>Dự kiến sẵn sàng</small><strong id="posEstimatedReady">—</strong></div>
                 </div>
                 <button type="button" class="member-crm-bar" id="memberCrmBar" onclick="window.openMemberLookupModal()">
                   <span><strong id="activeMemberName"></strong><small id="activeMemberTier"></small></span>
@@ -244,26 +238,11 @@
         </div>
 
         <!-- STAFF SUB-PANEL 1B: TABLE FLOOR PLAN & MERGE/TRANSFER TABLES (F4) -->
-        <div class="sub-panel" id="staff-panel-tables">
-          <div class="floorplan-container">
-            <div class="erp-card-header" style="border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
-              <div>
-                <h2 class="erp-card-title">Sơ đồ bàn theo khu vực</h2>
-                <p style="font-size:12px; color:var(--text-secondary);">Chọn bàn để gắn vào đơn. Bấm chuột phải để mở các thao tác của bàn.</p>
-              </div>
-              <div style="display:flex; gap:10px;">
-                <button type="button" class="btn-touch btn-outline" onclick="window.openMergeTablesModal && window.openMergeTablesModal()">
-                  <span>Gộp bàn</span>
-                </button>
-                <button type="button" class="btn-touch btn-primary" onclick="window.switchStaffTab && window.switchStaffTab('pos')">
-                  <span>Về nhận đơn</span>
-                </button>
-              </div>
-            </div>
-            <div class="tables-grid" id="floorplanTablesGrid">
-              <!-- Populated by app.js -->
-            </div>
-          </div>
+        <div class="sub-panel" id="staff-panel-pickup">
+          <section class="ops-page pickup-page">
+            <header class="ops-heading"><div><h1>Chip rung và nhận đồ</h1><p>Theo dõi chip đã giao cho khách và thu hồi chip sau khi nhận đồ.</p></div></header>
+            <div id="pickupQueue" class="pickup-grid"></div>
+          </section>
         </div>
 
         <!-- STAFF SUB-PANEL 1C: BARISTA KDS (KITCHEN/BAR DISPLAY SYSTEM) -->
@@ -392,11 +371,6 @@
               <h1>Thực đơn</h1>
               <p>Chọn món và điều chỉnh theo khẩu vị.</p>
             </div>
-            <label for="qrTableSelector">Vị trí
-              <select id="qrTableSelector" onchange="window.updateQrTableNumber(this.value)">
-                <option>Bàn 09</option><option>Bàn 10</option><option>Bàn 12</option><option>Kiosk 01</option>
-              </select>
-            </label>
           </header>
           <div class="customer-order-layout">
             <div class="customer-menu" id="qrMobileMenuContainer"></div>
@@ -427,6 +401,7 @@
             <div class="customer-total"><span>Tổng thanh toán</span><strong id="cfdGrandTotalDisplay">0 đ</strong></div>
             <div class="counter-member"><span id="cfdMemberName"></span><span id="cfdMemberPoints"></span></div>
             <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
+            <section class="customer-pickup" id="customerPickupQueue" aria-label="Đơn nhận đồ"></section>
           </div>
         </div>
       </section>
@@ -542,6 +517,7 @@
                   </button>
                 </div>
               </div>
+              <div class="ops-filters catalog-controls"><label>Nhóm nguyên liệu<select id="marketFilterCategory"></select></label><label>Tìm tên hoặc mã<input id="marketFilterSearch" type="search" /></label></div>
               <div class="erp-table-wrap">
                 <table class="erp-table">
                   <thead>
@@ -616,6 +592,7 @@
                   </button>
                 </div>
               </div>
+              <div class="ops-filters catalog-controls"><label>Nhóm nguyên liệu<select id="stockFilterCategory"></select></label><label>Tìm tên hoặc mã<input id="stockFilterSearch" type="search" /></label></div>
               <div class="erp-table-wrap">
                 <table class="erp-table">
                   <thead>
@@ -746,6 +723,7 @@
             <button type="button" class="sub-tab-btn" data-admin-tab="general" onclick="window.switchAdminTab('general')">
               <span class="nav-symbol" aria-hidden="true">⚙</span><span>Cài đặt chung</span>
             </button>
+            <button type="button" class="sub-tab-btn" data-admin-tab="accounts" onclick="window.switchAdminTab('accounts')"><span class="nav-symbol" aria-hidden="true">◇</span><span>Tài khoản</span></button>
             <button type="button" class="sub-tab-btn active" data-admin-tab="rbac" onclick="window.switchAdminTab && window.switchAdminTab('rbac')">
               <span class="nav-symbol" aria-hidden="true">◇</span><span>Phân quyền thử nghiệm</span>
             </button>
@@ -792,6 +770,15 @@
                 <p class="form-note">Khóa dùng cho phiên làm việc này. Hồ sơ VIP thật được tra cứu và lưu trên máy chủ.</p>
                 <div class="ops-form-actions"><button type="submit" class="btn-touch btn-primary">Kết nối</button><button type="button" class="btn-touch btn-outline" id="disconnectShared">Ngắt kết nối</button><output id="sharedSettingsStatus" aria-live="polite"></output></div>
               </form>
+            </section>
+          </div>
+        </div>
+
+        <div class="sub-panel" id="admin-panel-accounts">
+          <div class="erp-scroll-page">
+            <section class="erp-card">
+              <header class="erp-card-header"><h2 class="erp-card-title">Tài khoản nhân viên</h2><button type="button" id="createStaffAccount" class="btn-touch btn-primary">Thêm tài khoản</button></header>
+              <div class="erp-table-wrap"><table class="erp-table"><thead><tr><th>Tài khoản</th><th>Vai trò</th><th>Trạng thái</th><th></th></tr></thead><tbody id="staffAccounts"></tbody></table></div>
             </section>
           </div>
         </div>
@@ -953,7 +940,7 @@
               <tr><td><span class="kbd-badge">F1</span></td><td>Focus ô tìm kiếm món / Gõ mã tắt SKU (`psd`, `tsv`, `tdcs`) + `Enter` để thêm món</td></tr>
               <tr><td><span class="kbd-badge">F2</span></td><td>Tra cứu / Gắn số điện thoại Khách hàng thành viên (CRM Loyalty)</td></tr>
               <tr><td><span class="kbd-badge">F3</span></td><td>Chuyển đổi kênh bán: Tại quán (Dine-in) / Mang đi / GrabFood / ShopeeFood</td></tr>
-              <tr><td><span class="kbd-badge">F4</span></td><td>Mở Sơ đồ bàn (Chọn bàn, Chuyển bàn, Gộp bàn)</td></tr>
+              <tr><td><span class="kbd-badge">F4</span></td><td>Mở hàng đợi chip rung</td></tr>
               <tr><td><span class="kbd-badge">F5</span></td><td>Mở biểu mẫu nhập báo giá nguyên liệu</td></tr>
               <tr><td><span class="kbd-badge">F6</span></td><td>Áp dụng Mã giảm giá / Voucher khuyến mãi</td></tr>
               <tr><td><span class="kbd-badge">F7</span></td><td>Mở hộp thoại Tách Bill (Chia theo món hoặc chia đều theo người)</td></tr>
@@ -1097,6 +1084,17 @@
         </footer>
       </form>
     </dialog>
+    <dialog class="item-editor staff-login" id="staffLogin" aria-labelledby="staffLoginTitle">
+      <form id="staffLoginForm">
+        <header><div><h2 id="staffLoginTitle">Đăng nhập Quầy Cà Phê</h2><p id="staffLoginInfo">Dùng tài khoản được quản trị viên cấp.</p></div></header>
+        <div class="ops-form">
+          <label class="form-note">Tài khoản<input name="username" required autocomplete="username" /></label>
+          <label class="form-note">Mật khẩu<input name="password" type="password" required autocomplete="current-password" /></label>
+          <output class="form-note" id="staffLoginStatus" aria-live="polite"></output>
+        </div>
+        <footer><button type="button" class="btn-touch btn-outline" id="demoEntry">Dùng dữ liệu mẫu</button><button type="submit" class="btn-touch btn-primary">Vào hệ thống</button></footer>
+      </form>
+    </dialog>
     <div id="startupStatus" class="startup-status" role="status">Đang mở cơ sở dữ liệu…</div>
 
     <!-- Toast Notifications Stack -->
@@ -1106,10 +1104,11 @@
 
   <!-- Scripts: Database Seed & Core Calculation Engine + Full Interactive App -->
   <script src="vendor/sql-wasm.js"></script>
-  <script src="sql-engine.js"></script>
-  <script src="db-seed.js?v=4"></script>
+  <script src="sql-engine.js?v=5"></script>
+  <script src="db-seed.js?v=5"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="operations.js"></script>
-  <script src="app.js?v=4"></script>
+  <script src="operations.js?v=5"></script>
+  <script src="cloud-store.js"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

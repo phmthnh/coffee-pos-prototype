@@ -42,7 +42,14 @@
       return url.href.replace(/\/$/, '');
     }
 
-    async function request(path, options = {}, credentials = { endpoint, key }) {
+    function activeCredentials() {
+      return window.CafeCloud?.isActive()
+        ? { endpoint:window.CafeCloud.endpoint, key:window.CafeCloud.token() }
+        : { endpoint, key };
+    }
+    function connected() { const current=activeCredentials(); return Boolean(current.key && current.endpoint); }
+
+    async function request(path, options = {}, credentials = activeCredentials()) {
       if (!credentials.endpoint) throw new Error('Kết nối máy chủ trong Cài đặt chung.');
       const { method = 'GET', body } = options;
       const response = await fetch(credentials.endpoint + '/api/shared?' + new URLSearchParams({ route: path }), {
@@ -324,12 +331,12 @@
       if (!result) return;
       if (!member) {
         result.innerHTML = '<p>Chưa tìm thấy hồ sơ.</p>';
-        if (shared) {
+        {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'btn-touch btn-primary';
           button.textContent = 'Tạo hồ sơ';
-          button.onclick = () => editMember(null, typedPhone);
+          button.onclick = () => editMember(null, typedPhone, shared);
           result.append(button);
         }
         return;
@@ -339,31 +346,31 @@
         <div class="ops-form-actions"><button type="button" class="btn-touch btn-primary" id="attachVip">Gắn vào đơn</button>
         ${shared ? '<button type="button" class="btn-touch btn-outline" id="editVip">Sửa hồ sơ</button>' : ''}</div>`;
       $('attachVip').onclick = () => attachMember(member, shared);
-      if (shared) $('editVip').onclick = () => editMember(member, member.phone);
+      if (shared) $('editVip').onclick = () => editMember(member, member.phone, true);
     }
 
-    function editMember(member, phone) {
+    function editMember(member, phone, shared) {
       formModal(member ? 'Sửa hồ sơ VIP' : 'Tạo hồ sơ VIP', 'memberForm',
         field('name', 'Họ và tên', member?.name, 'required maxlength="100"') +
         field('phone', 'Số điện thoại', phone, 'type="tel" maxlength="20" required') +
         `<label>Hạng<select name="tier">${select(vipTiers, member?.tier || 'MEMBER')}</select></label>`,
         async data => {
-          const result = await request(member ? '/members/' + member.id : '/members', {
+          const result = shared ? await request(member ? '/members/' + member.id : '/members', {
             method: member ? 'PATCH' : 'POST', body: data
-          });
+          }) : { member: window.FnBDB.upsertDemoMember(data, member?.id) };
           openMembers();
           $('vipLookupForm').elements.phone.value = result.member.phone;
-          showMember(result.member, true);
+          showMember(result.member, shared);
         });
     }
 
     function openMembers() {
-      const shared = Boolean(endpoint && key);
+      const shared = Boolean(window.CafeCloud?.isActive());
       openDynamicModal('Khách hàng VIP',
         `<form id="vipLookupForm" class="ops-form modal-ops-form">
           ${field('phone', 'Số điện thoại', '', 'type="tel" maxlength="20" required')}
           <div class="ops-form-actions"><button type="submit" class="btn-touch btn-primary">Tra cứu</button>
-          ${shared ? '<button type="button" class="btn-touch btn-outline" id="createVip">Tạo hồ sơ mới</button>' : ''}
+          <button type="button" class="btn-touch btn-outline" id="createVip">Tạo hồ sơ mới</button>
           <output aria-live="polite"></output></div>
           <p class="form-note">${shared ? '1 điểm cho mỗi 10.000đ đã ghi nhận.' : 'Hồ sơ mẫu để kiểm thử. Kết nối máy chủ trong Cài đặt chung để lưu hồ sơ thật.'}</p>
         </form><div id="vipResult"></div>`,
@@ -379,12 +386,12 @@
           showMember(member, shared, phone);
         });
       };
-      if (shared) $('createVip').onclick = () => editMember(null, form.elements.phone.value);
+      $('createVip').onclick = () => editMember(null, form.elements.phone.value, shared);
       if ($('detachVip')) $('detachVip').onclick = () => attachMember(null, false);
     }
 
     async function syncCredits() {
-      if (!endpoint || !key || creditSyncRunning) return;
+      if (window.CafeCloud?.isActive() || !endpoint || !key || creditSyncRunning) return;
       creditSyncRunning = true;
       try {
         for (const order of state().completedOrders.filter(entry => entry.sharedMemberId && !entry.loyaltySynced && entry.loyaltyEndpoint === endpoint)) {
@@ -407,7 +414,7 @@
         reference: existing?.reference || ('QC ' + (orderNumber || '').replace(/[^A-Za-z0-9]/g, '') + ' ' +
           window.crypto.randomUUID().slice(0, 6).toUpperCase()),
         bank: existing?.bank ?? config.bankBin, account: existing?.account ?? config.bankAccount,
-        owner: existing?.owner ?? config.bankOwner, expiresAt: Date.now() + (phase === 'PAID' ? 90000 : 300000)
+        owner: existing?.owner ?? config.bankOwner, buzzerNumber: cart.buzzerNumber, estimatedReadyAt: cart.estimatedReadyAt, expiresAt: Date.now() + (phase === 'PAID' ? 90000 : 300000)
       };
     }
 
@@ -418,7 +425,7 @@
       } catch {}
       counterChannel?.postMessage('display');
       renderCounter();
-      if (endpoint && key && screenId) {
+      if (connected() && screenId) {
         displayUpdate = displayUpdate.catch(() => {}).then(() => request('/display/' + screenId, { method: 'PUT', body: { display } }));
         displayUpdate.catch(error => showToast('Màn hình từ xa chưa cập nhật', error.message, 'warning'));
       }
@@ -427,10 +434,11 @@
     function counterUrl() {
       const url = new URL(location.pathname, location.href);
       url.search = '?role=customer&tab=counter&view=guest';
-      if (key && endpoint) {
+      if (connected()) {
         screenId ||= window.crypto.randomUUID();
         sessionStorage.setItem(screenStorage, screenId);
-        url.searchParams.set('api', endpoint);
+        url.searchParams.set('api', activeCredentials().endpoint);
+        url.searchParams.set('live','1');
         url.searchParams.set('screen', screenId);
         try {
           const current = JSON.parse(stored(localStorage, counterStorage) || 'null');
@@ -461,9 +469,11 @@
     function drawPayment(container, display) {
       const qr = display.method === 'VIETQR' && display.phase === 'PENDING';
       const bank = qr && /^\d{6}$/.test(display.bank || '') && /^\d{4,19}$/.test(display.account || '') && display.owner;
-      const phase = display.phase === 'PAID' ? 'Đã ghi nhận' : bank ? 'Chờ chuyển khoản' : 'Mã minh họa · Không chuyển tiền';
+      const phase = display.phase === 'PAID' ? 'Đã ghi nhận' : display.method === 'CASH' ? 'Chờ thu tiền mặt' : bank ? 'Chờ chuyển khoản' : 'Mã minh họa · Không chuyển tiền';
       container.innerHTML = `<div class="payment-amount"><span>${display.method === 'CASH' ? 'Tiền mặt' : 'VietQR'} · ${escapeHtml(display.orderNumber)}</span>
         <strong>${formatVND(display.total)}</strong><span>${phase}</span></div>`;
+      if (display.buzzerNumber) container.insertAdjacentHTML('beforeend', '<p>Nhận chip <strong>#' +
+        Number(display.buzzerNumber) + '</strong> · Dự kiến ' + formatReadyTime(display.estimatedReadyAt) + '</p>');
       if (!qr) return;
       if (!bank) {
         const canvas = document.createElement('canvas');
@@ -507,12 +517,17 @@
       }
     }
 
-    function showQr(summary, onConfirm) {
-      const display = paymentSnapshot('VIETQR', 'PENDING', summary.cart, summary.grandTotalPayable);
+    function showPayment(summary, method, onConfirm) {
+      const display = paymentSnapshot(method, 'PENDING', summary.cart, summary.grandTotalPayable);
+      display.buzzerNumber = ['DINE_IN','TAKEAWAY'].includes(summary.cart.channel)
+        ? summary.cart.buzzerNumber || window.FnBDB.pickupChipOptions()[0] || null : null;
+      display.estimatedReadyAt = window.FnBDB.pickupEstimate(summary.totalQty);
       const signature = JSON.stringify(summary.cart);
-      openDynamicModal('VietQR',
-        '<section class="counter-payment" id="staffPaymentCard"></section>',
-        '<button type="button" class="btn-touch btn-outline" id="cancelQrPayment">Hủy</button>' +
+      openDynamicModal(method === 'CASH' ? 'Kiểm tra đơn thu tiền mặt' : 'Kiểm tra đơn VietQR',
+        '<div class="payment-review">' + summary.cart.items.map(item =>
+          '<p><strong>' + item.qty + ' × ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(itemModifiers(item)) + '</small></p>').join('') +
+        '</div><section class="counter-payment" id="staffPaymentCard"></section>',
+        '<button type="button" class="btn-touch btn-outline" id="cancelQrPayment">Quay lại sửa đơn</button>' +
         '<button type="button" class="btn-touch btn-outline" id="copyCounterLink">Sao chép link màn hình quầy</button>' +
         '<button type="button" class="btn-touch btn-primary" id="confirmQrPayment">Xác nhận đã nhận tiền</button>');
       drawPayment($('staffPaymentCard'), display);
@@ -521,7 +536,7 @@
       $('copyCounterLink').onclick = async () => {
         try {
           await navigator.clipboard.writeText(counterUrl());
-          showToast('Đã sao chép', key ? 'Mở link trên thiết bị hiển thị tại quầy.' : 'Link hoạt động trong cùng hồ sơ trình duyệt.', 'info');
+          showToast('Đã sao chép', connected() ? 'Mở link trên thiết bị hiển thị tại quầy.' : 'Link hoạt động trong cùng hồ sơ trình duyệt.', 'info');
         } catch { showToast('Chưa sao chép được', 'Mở màn hình quầy từ thanh công cụ.', 'warning'); }
       };
       $('confirmQrPayment').onclick = async event => {
@@ -535,10 +550,10 @@
         }
         button.disabled = true;
         try {
-          const completed = await onConfirm();
+          const completed = await onConfirm(display.buzzerNumber);
           if (completed) {
             window.closeModal('dynamicActionModal');
-            publishCounter(paymentSnapshot('VIETQR', 'PAID', completed, completed.total, display));
+            publishCounter(paymentSnapshot(method, 'PAID', completed, completed.total, display));
           }
         } finally { button.disabled = false; }
       };
@@ -552,6 +567,41 @@
         if (current?.phase === 'PENDING') publishCounter(null);
       } catch {}
     }
+
+    function formatReadyTime(timestamp) {
+      return Number.isFinite(Number(timestamp)) && timestamp
+        ? new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(timestamp)
+        : 'đang cập nhật';
+    }
+
+    function renderPickup() {
+      const active = state().completedOrders.filter(order => ['PREPARING','READY'].includes(order.pickupStatus));
+      $('pickupQueue').innerHTML = active.map(order => `<article class="erp-card pickup-ticket">
+        <strong class="pickup-number">#${order.buzzerNumber}</strong>
+        <div><h2>${escapeHtml(order.orderNumber)} · ${order.pickupStatus === 'READY' ? 'Mời nhận đồ' : 'Đang pha'}</h2>
+        <p>${order.pickupStatus === 'READY' ? 'Báo chip tại quầy và xác nhận khi khách đã nhận.' : 'Dự kiến ' + formatReadyTime(order.estimatedReadyAt)}</p>
+        ${order.items.map(item => `<small>${item.qty} × ${escapeHtml(item.name)} · ${escapeHtml(itemModifiers(item))}</small>`).join('')}</div>
+        ${order.pickupStatus === 'READY' ? `<button class="btn-touch btn-primary" type="button" onclick="window.collectPickup('${escapeHtml(order.id)}')">Đã giao và thu chip</button>` : ''}
+      </article>`).join('') || '<p>Chưa có đơn đang chờ nhận đồ.</p>';
+      const publicOrders = window.CafeCloud?.publicPickupRows() || active;
+      $('customerPickupQueue').innerHTML = publicOrders.map(order => `<div class="pickup-public-row">
+        <strong>Chip #${Number(order.buzzerNumber)}</strong><span>${order.pickupStatus === 'READY'
+          ? 'Mời nhận đồ' : 'Dự kiến ' + formatReadyTime(order.estimatedReadyAt)}</span></div>`).join('');
+      if ($('posChipSelect')) {
+        const chips = window.FnBDB.pickupChipOptions();
+        const selected = Number(state().activeCart.buzzerNumber);
+        $('posChipSelect').innerHTML = select({ '0': 'Chọn tự động', ...Object.fromEntries(chips.map(chip => [chip, 'Chip #' + chip])) }, String(selected || 0));
+        if (selected && !chips.includes(selected)) $('posChipSelect').value = '0';
+        $('posEstimatedReady').textContent = formatReadyTime(window.FnBDB.pickupEstimate(window.FnBDB.getActiveCartSummary().totalQty));
+      }
+    }
+
+    window.collectPickup = async id => {
+      try {
+        window.FnBDB.collectPickup(id);
+        await window.FnBSQL.flush();
+      } catch (error) { showToast('Chưa thu hồi chip', error.message, 'warning'); }
+    };
 
     function bind() {
       applyStoreSettings();
@@ -582,7 +632,7 @@
       syncCredits();
     }
 
-    return { bind, settings, applyStoreSettings, renderSettings, renderDelivery, renderCatalog, openMembers, openOffers,
-      showQr, publishCounter, paymentSnapshot, clearPendingPayment, counterUrl, renderCounter, syncCredits };
+    return { bind, settings, applyStoreSettings, renderSettings, renderDelivery, renderCatalog, renderPickup, openMembers, openOffers,
+      showPayment, publishCounter, paymentSnapshot, clearPendingPayment, counterUrl, renderCounter, syncCredits };
   };
 })(window);

@@ -46,6 +46,7 @@
 
   let sql;
   let db;
+  let cloudDb;
   let storage;
   let revision = 0;
   let committedDocument;
@@ -95,7 +96,20 @@
     });
   }
 
-  function writeChanges(next, previous, reset) {
+  function localDatabase() { return db; }
+
+  function setCloudReadModel(state) {
+    if (cloudDb) cloudDb.close();
+    cloudDb = new sql.Database();
+    cloudDb.run(schema);
+    writeChanges({ ...state,
+      rawMaterials: state.rawMaterials.filter(raw => Number.isFinite(raw.openingStock)),
+      completedOrders: state.completedOrders.filter(order => order.timestamp && order.paymentMethod),
+      inventoryMovements: []
+    }, null, true, cloudDb);
+  }
+
+  function writeChanges(next, previous, reset, db = localDatabase()) {
     const oldIngredients = new Map((previous?.rawMaterials || []).map(raw => [raw.id, raw]));
     const oldOrders = new Set((previous?.completedOrders || []).map(order => order.id));
     const oldMovements = new Set((previous?.inventoryMovements || []).map(move => move.id));
@@ -219,6 +233,7 @@
   }
 
   async function flush() {
+    if (global.CafeCloud?.isActive()) return global.CafeCloud.flush();
     if (persisting) await persisting;
     if (lastError) throw lastError;
   }
@@ -305,8 +320,9 @@
 
   global.FnBSQL = {
     init, save, flush, stressTest,
-    report: (from, to, channelCode) => ledger(db, from, to, channelCode),
-    quotes: id => getRows(db, 'SELECT * FROM market_quotes WHERE ingredient_id = ? ORDER BY quoted_on DESC, sequence DESC', [id]),
+    setCloudReadModel,
+    report: (from, to, channelCode) => ledger(cloudDb || db, from, to, channelCode),
+    quotes: id => getRows(cloudDb || db, 'SELECT * FROM market_quotes WHERE ingredient_id = ? ORDER BY quoted_on DESC, sequence DESC', [id]),
     export: () => {
       const binary = db.export();
       db.run('PRAGMA foreign_keys = ON');

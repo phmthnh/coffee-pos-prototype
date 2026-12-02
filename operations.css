@@ -134,3 +134,33 @@
   .table-tile-head { justify-content: flex-start; }
   .table-tile-actions .btn-touch { flex-basis: 60px; }
 }
+
+.chip-select-label,.chip-estimate { display:grid; gap:3px; color:var(--text-secondary); font-size:12px; }
+.chip-select-label select { min-height:38px; width:100%; border:1px solid var(--border-strong); border-radius:8px; background:var(--bg-surface-1); color:var(--text-primary); padding:4px 7px; }
+.chip-estimate { place-content:center start; padding:5px 9px; border-radius:8px; background:var(--bg-surface-2); }
+.chip-estimate strong { font-size:16px;color:var(--brand-accent); }
+.pickup-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr)); gap:12px; }
+.pickup-ticket { display:grid; grid-template-columns:auto 1fr; gap:12px; padding:14px; margin:0; }
+.pickup-ticket h2 { font-size:16px; }
+.pickup-ticket small,.payment-review small { display:block; color:var(--text-secondary); font-size:13px; padding-top:2px; }
+.pickup-ticket button { grid-column:1/-1; justify-self:start; }
+.pickup-number { display:grid;place-items:center;width:62px;height:60px;border-radius:9px;background:var(--bg-surface-2);color:var(--brand-accent);font-size:23px; }
+.customer-pickup { display:grid; gap:7px; padding-top:9px; }
+.pickup-public-row { display:flex;justify-content:space-between;align-items:center;gap:8px;border-radius:8px;padding:8px 10px;background:var(--bg-surface-2); }
+.payment-review { display:grid; gap:6px; }
+.payment-review p { background:var(--bg-surface-2);padding:7px 9px;border-radius:7px; }
+.staff-login header p { margin-top:4px; color:var(--text-secondary); font-size:13px; }
+.connection-badge { display:inline-flex;border-radius:7px;padding:4px 7px;color:#17472c;background:#d9eddd;align-self:center;font-weight:700;font-size:11px;white-space:nowrap; }
+.connection-badge[data-offline="true"] { background:#ffe1b9;color:#602f00; }
+.signed-in #sharedSettingsForm,.signed-in #admin-panel-rbac,.signed-in .backoffice-nav-action [onclick*="resetAllPrototypeData"] { display:none!important; }
+.signed-in [onclick*="simulateIncomingGrabOrder"] { display:none!important; }
+
+#view-manager.active,#view-admin.active { min-height:0; }
+#view-manager .sub-panel.active,#view-admin .sub-panel.active { min-height:0; overflow:hidden; }
+#view-manager .erp-scroll-page,#view-admin .erp-scroll-page {
+  min-height:0;max-height:100%;overflow-y:auto;overscroll-behavior-y:auto;
+  align-content:start;scrollbar-gutter:stable;
+}
+#view-manager .erp-scroll-page .erp-card,#view-admin .erp-scroll-page .erp-card { flex-shrink:0; }
+#view-manager .catalog-table,#view-manager .ledger-table { max-height:none; }
+@media(max-width:680px){.pickup-ticket{padding:11px;}}
