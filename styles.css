@@ -1770,7 +1770,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 /* Customer ordering and counter display */
 #view-customer { overflow: auto; }
-.customer-view-tabs { display: flex; justify-content: center; gap: 8px; padding: 10px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface-1); }
 .customer-page { width: min(1180px, 100%); margin: 0 auto; padding: clamp(14px, 4vw, 42px); }
 .customer-menu-header {
   display: flex; justify-content: space-between; align-items: end; gap: 18px;
@@ -1809,8 +1808,6 @@ button.customer-menu-item:is(:hover, :focus-visible) { border-color: var(--brand
 .customer-total strong { font-size: clamp(17px, 4vw, 24px); color: var(--brand-accent); white-space: nowrap; }
 .customer-order-status { margin-top: 7px; font-size: 12px; }
 .customer-order-status:empty { display: none; }
-.customer-counter-page { max-width: 780px; }
-.counter-member { display: flex; gap: 8px; color: var(--text-secondary); }
 
 /* Reports and supplier quotes */
 .ledger-card .erp-card-header p, .sql-test p { color: var(--text-secondary); font-size: 13px; margin: 3px 0; }
@@ -1859,7 +1856,6 @@ button.customer-menu-item:is(:hover, :focus-visible) { border-color: var(--brand
   .customer-menu-header { align-items: start; padding-bottom: 12px; }
   .customer-order-layout { grid-template-columns: minmax(0, 1fr); }
   .customer-basket { position: sticky; top: auto; bottom: 0; max-height: 43dvh; overflow: auto; }
-  #qrBasketPreview { max-height: 92px; overflow: auto; }
   .editor-options, .item-editor header, .item-editor footer { padding: 10px 12px; }
   .editor-toppings { grid-template-columns: 1fr; }
   .editor-choices span { min-height: 41px; }
@@ -1870,10 +1866,9 @@ button.customer-menu-item:is(:hover, :focus-visible) { border-color: var(--brand
 
 .role-view.active { animation: none; }
 .guest-display .top-navbar { min-height: 55px; justify-content: flex-start; }
-.guest-display :is(.role-switcher, .top-utilities, .customer-view-tabs) { display: none; }
+.guest-display :is(.role-switcher, .top-utilities) { display: none; }
 @media (max-width: 680px) {
   .customer-basket { padding: 10px 12px; }
-  .customer-basket h2, #qrBasketPreview { display: none; }
   .customer-basket .customer-total { margin-top: 0; }
   .customer-basket details { margin-top: 8px; }
 }

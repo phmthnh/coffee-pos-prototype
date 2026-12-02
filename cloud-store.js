@@ -14,7 +14,6 @@
   let actions;
   const guestParams = new URLSearchParams(location.search);
   const guestLive = () => guestParams.get('role') === 'customer' && guestParams.get('view') === 'guest' && guestParams.get('live') === '1';
-  let publicRows = null;
   let catalog = null;
   let catalogMarker = '';
   let catalogRefreshedAt = 0;
@@ -221,8 +220,6 @@
               actions.publicUpdate();
             }
           }
-          publicRows = (await request('/pickup', { authenticated: false })).rows;
-          actions.pickup();
         }
       } catch (failure) {
         if (actor) {
@@ -290,5 +287,5 @@
 
   window.CafeCloud = { bind, isolateGuestWindow, renderAccounts, viewAllowed, tabAllowed, flush, splitCheckout,
     isActive:()=>working, actor:()=>actor, token:()=>token, endpoint,
-    request, guestLive, publicCatalog:()=>catalog, publicPickupRows:()=>guestLive() ? publicRows || [] : null };
+    request, guestLive, publicCatalog:()=>catalog };
 })(window);

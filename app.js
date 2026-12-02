@@ -22,7 +22,6 @@
     searchQuery: '',
     historyPage: 0,
     selectedCartUid: null,
-    customerTab: 'menu',
     editor: null,
     pendingPinCallback: null,
     pendingPinReason: '',
@@ -1267,7 +1266,7 @@
       if (!bumped) return;
       try {
         await window.FnBSQL.flush();
-        showToast('Đã pha xong ' + bumped.orderNumber, 'Bấm bộ phát chip rồi chọn Báo khách.', 'success');
+        showToast('Đã pha xong ' + bumped.orderNumber, 'Có thể xác nhận bàn giao trong mục Nhận đồ.', 'success');
       } catch (error) { showToast('Chưa cập nhật đơn', error.message, 'warning'); }
     }, 'BARISTA');
   };
@@ -1435,38 +1434,19 @@
     });
   }
 
-  window.switchCustomerTab = function (tab) {
-    uiState.customerTab = tab;
-    $('customerMenuPage').hidden = tab !== 'menu';
-    $('customerCounterPage').hidden = tab !== 'counter';
-    if (uiState.activeRole === 'customer') renderCustomerView();
-    document.querySelectorAll('[data-customer-tab]').forEach(function (button) {
-      const active = button.dataset.customerTab === tab;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', active);
-    });
-  };
-
-  function basketRows(items) {
-    return items.map(item => `
-      <div class="basket-line"><div><strong>${item.qty} × ${escapeHtml(item.name)}</strong>
-      <small>${escapeHtml(itemModifiers(item))}</small></div><strong>${formatVND(item.lineTotal)}</strong></div>`).join('');
-  }
-
   function renderCustomerView() {
     const st = window.FnBDB.getState();
     $('qrLoyaltyStatusText').textContent = uiState.qrMember
       ? uiState.qrMember.name + ' · Ưu đãi ' + uiState.qrMember.discountPct + '%' : '';
     const icon = CATEGORY_MAP[uiState.qrSelectedCategory];
     const live = window.CafeCloud.guestLive();
-    const preview = live || window.CafeCloud.isActive();
+    const canOrder = operations.customerCanOrder();
     const catalog = live ? window.CafeCloud.publicCatalog() : null;
-    $('customerBasket').hidden = preview;
-    $('customerServiceNote').hidden = !preview;
-    $('customerMenuPage').classList.toggle('catalog-only', preview);
+    $('qrOrderActions').hidden = !canOrder;
+    $('customerMenuPage').classList.toggle('catalog-only', !canOrder);
     const offers = live ? catalog?.offers || [] : window.FnBDB.publishedOffers();
-    $('customerOffers').hidden = !offers.length;
-    $('customerOffers').innerHTML = offers.length ? '<h2>Ưu đãi tại quầy</h2><div class="customer-offer-grid">' + offers.map(offer => `
+    $('customerOfferSection').hidden = !offers.length;
+    $('customerOffers').innerHTML = offers.length ? '<div class="customer-offer-grid">' + offers.map(offer => `
       <article class="customer-offer"><strong>${escapeHtml(offer.title)}</strong>
       <span>Giảm ${offer.type === 'PERCENT' ? Number(offer.value) + '%' : formatVND(offer.value)} · Mã ${escapeHtml(offer.code)}</span>
       <small>${offer.minOrder ? 'Đơn từ ' + formatVND(offer.minOrder) : 'Theo điều kiện chương trình'}${offer.endsOn ? ' · Đến ' + escapeHtml(offer.endsOn) : ''}</small>
@@ -1478,18 +1458,15 @@
       <nav class="customer-categories" aria-label="Danh mục thực đơn">
       ${Object.entries(CATEGORY_LABELS).map(([key, label]) => `<button type="button"
         aria-pressed="${uiState.qrSelectedCategory === key}" onclick="window.setQrCategoryFilter('${key}')">${label}</button>`).join('')}
-      </nav>${customerMenuGrid(menu, preview, noItems)}`;
-    if (uiState.customerTab === 'counter') {
-      const waitingMenu = (live ? catalog?.menu || [] : st.menuItems).filter(item => !item.archived && !item.isOutOfStock);
-      $('counterMenuPreview').innerHTML = customerMenuGrid(waitingMenu, true, noItems);
+      </nav>${customerMenuGrid(menu, !canOrder, noItems)}`;
+    if (canOrder) {
+      const summary = qrSummary();
+      $('qrCartCount').textContent = summary.totalQty;
+      $('qrReviewButton').disabled = summary.totalQty === 0;
+      operations.renderSelfOrder(summary);
+    } else {
+      operations.renderCounter();
     }
-    const summary = qrSummary();
-    $('qrBasketPreview').innerHTML = basketRows(summary.cart.items) || '<p>Giỏ hàng trống.</p>';
-    $('qrCartCount').textContent = summary.totalQty;
-    $('qrCartTotalAmount').textContent = formatVND(summary.grandTotalPayable);
-    $('qrReviewButton').disabled = summary.totalQty === 0;
-    operations.renderCounter();
-    operations.renderPickup();
   }
 
   function customerMenuGrid(menu, readOnly, emptyMessage) {
@@ -2725,7 +2702,6 @@
         document.body.classList.add('guest-display');
       }
       if (tabParam) {
-        if (uiState.activeRole === 'customer' && tabParam === 'counter') uiState.customerTab = 'counter';
         if (uiState.activeRole === 'staff' && ['pos', 'pickup', 'kds', 'delivery', 'history', 'zreport'].includes(tabParam)) uiState.activeStaffTab = tabParam;
         if (uiState.activeRole === 'manager' && ['dashboard', 'catalog', 'market-bom', 'inventory', 'payroll', 'pnl'].includes(tabParam)) uiState.activeManagerTab = tabParam;
         if (uiState.activeRole === 'admin' && ['general', 'accounts', 'rbac', 'sync', 'audit', 'taxconfig'].includes(tabParam)) uiState.activeAdminTab = tabParam;
@@ -2774,7 +2750,6 @@
       }
     });
     $('ledgerFilters').addEventListener('submit', event => event.preventDefault());
-    window.switchCustomerTab(uiState.customerTab);
     applyRoleUiSwitch(uiState.activeRole);
     if (uiState.activeRole === 'staff') window.switchStaffTab(uiState.activeStaffTab);
     if (uiState.activeRole === 'manager') activateManagerTabInternal(uiState.activeManagerTab);
@@ -2789,7 +2764,7 @@
         if (view === 'manager') activateManagerTabInternal(uiState.activeManagerTab);
         if (view === 'admin') window.switchAdminTab(uiState.activeAdminTab);
       },
-      toast: showToast, modal: openDynamicModal, escape: escapeHtml, pickup: operations.renderPickup, publicUpdate: renderAll
+      toast: showToast, modal: openDynamicModal, escape: escapeHtml, publicUpdate: renderAll
     });
     startLiveTimers();
   }

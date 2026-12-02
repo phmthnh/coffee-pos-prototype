@@ -26,6 +26,9 @@
     let pairing;
     let pendingPayment = null;
     let localPaidOrder = null;
+    const customerParams = new URLSearchParams(location.search);
+    const counterRequested = customerParams.get('role') === 'customer' && customerParams.get('tab') === 'counter';
+    const customerCanOrder = () => !counterRequested && !remoteScreen && !window.CafeCloud.guestLive() && !window.CafeCloud.isActive();
     let remoteScreen;
     let remoteDisplay = null;
     let counterConnection = 'connecting';
@@ -94,8 +97,6 @@
       document.querySelectorAll('[data-customer-brand]').forEach(node => { node.textContent = current.storeName; });
       document.querySelectorAll('[data-customer-branch]').forEach(node => { node.textContent = current.branchName; });
       $('customerTagline').textContent = current.tagline || 'Cà phê, trà và bánh tại quầy.';
-      $('customerMenuLink').href = location.pathname + '?role=customer&view=guest&live=1';
-      $('customerPickupLink').href = location.pathname + '?role=customer&tab=counter&view=guest&live=1';
     }
 
     function renderSettings() {
@@ -368,7 +369,7 @@
         method, phase: 'PENDING', total, orderNumber: cart.orderNumber, draftId: cart.orderId,
         reference: 'QC ' + (cart.orderNumber || '').replace(/[^A-Za-z0-9]/g, '') + ' ' + window.crypto.randomUUID().slice(0, 6).toUpperCase(),
         bank: config.bankBin, account: config.bankAccount, owner: config.bankOwner, bankName: config.bankName,
-        lineIds: cart.items.map(item => item.uid), items: orderItems(cart.items),
+        lineIds: cart.items.map(item => item.uid), items: orderItems(cart.items), pricing: summary.customerPricing,
         expiresAt: Date.now() + 300000
       };
     }
@@ -448,17 +449,12 @@
       }
     }
 
-    function drawPayment(container, display) {
+    function drawPayment(container, display, showAmount = true) {
       const qr = display.method === 'VIETQR' && display.phase === 'PENDING';
       const bank = qr && /^\d{6}$/.test(display.bank || '') && /^\d{4,19}$/.test(display.account || '') && display.owner;
       const phase = display.phase === 'PAID' ? 'Đã ghi nhận' : display.method === 'CASH' ? 'Chờ thu tiền mặt' : bank ? 'Chờ chuyển khoản' : 'Mã minh họa · Không chuyển tiền';
       container.innerHTML = `<div class="payment-amount"><span>${display.method === 'CASH' ? 'Tiền mặt' : 'VietQR'} · ${escapeHtml(display.orderNumber)}</span>
-        <strong>${formatVND(display.total)}</strong><span>${phase}</span></div>`;
-      if (display.buzzerNumber && display.phase === 'PAID') {
-        const status = display.pickupNotifiedAt ? 'Mời bạn nhận đồ' : display.pickupStatus === 'READY'
-          ? 'Đã pha xong' : 'Dự kiến ' + formatReadyTime(display.estimatedReadyAt);
-        container.insertAdjacentHTML('beforeend', '<p>Chip <strong>#' + Number(display.buzzerNumber) + '</strong> · ' + status + '</p>');
-      }
+        ${showAmount ? '<strong>' + formatVND(display.total) + '</strong>' : ''}<span>${phase}</span></div>`;
       if (!qr) return;
       const canvas = document.createElement('canvas');
       canvas.setAttribute('role', 'img');
@@ -490,47 +486,65 @@
         if (current.grandTotalPayable === payment.total && lines.length === payment.lineIds.length
             && JSON.stringify(orderItems(lines)) === JSON.stringify(payment.items)) return payment;
       }
-      if (cart.items.length) return { phase: 'DRAFT', orderNumber: cart.orderNumber, total, items: orderItems(cart.items) };
+      if (cart.items.length) return { phase: 'DRAFT', orderNumber: cart.orderNumber, total,
+        items: orderItems(cart.items), pricing: summary.customerPricing };
       const order = paid?.draftId === cart.orderId && state().completedOrders.find(entry => entry.id === paid.orderId);
       if (!order || order.refund || !['PREPARING', 'READY'].includes(order.pickupStatus)) return null;
-      const { id, orderNumber, paymentMethod: method, buzzerNumber, estimatedReadyAt, pickupNotifiedAt, pickupStatus } = order;
-      return { phase: 'PAID', id, orderNumber, method, total: order.total,
-        buzzerNumber, estimatedReadyAt, pickupNotifiedAt, pickupStatus, items: orderItems(order.items || []) };
+      const { orderNumber, paymentMethod: method, pickupStatus } = order;
+      return { phase: 'PAID', orderNumber, method, total: order.total, pickupStatus,
+        items: orderItems(order.items || []), pricing: window.FnBDB.customerOrderPricing(order) };
+    }
+
+    function renderCustomerOrder(display, message = '') {
+      const panel = $('customerBasket');
+      const marker = JSON.stringify([display, message]);
+      if (panel.dataset.displayMarker === marker) return;
+      panel.dataset.displayMarker = marker;
+
+      const stateLabel = display?.phase === 'PAID' && display.pickupStatus === 'READY' ? 'Sẵn sàng nhận đồ'
+        : { DRAFT: 'Đang chọn món', PENDING: 'Chờ thanh toán', PAID: 'Đã thanh toán' }[display?.phase];
+      $('customerOrderState').textContent = display ? [stateLabel, display.orderNumber].filter(Boolean).join(' · ') : message;
+      const list = $('customerOrderItems');
+      list.innerHTML = (display?.items || []).map(item => {
+        const options = itemModifiers(item);
+        return `<div class="basket-line"><div><strong>${Number(item.qty)} × ${escapeHtml(item.name)}</strong>
+          ${options ? '<small>' + escapeHtml(options) + '</small>' : ''}</div><strong>${formatVND(item.lineTotal)}</strong></div>`;
+      }).join('');
+      const payment = $('cfdPaymentCard');
+      payment.hidden = !['PENDING', 'PAID'].includes(display?.phase);
+      if (payment.hidden) payment.replaceChildren();
+      else drawPayment(payment, display, false);
+
+      const { subtotal = display?.total || 0, promotionDiscount = 0, promoCode, memberDiscount = 0,
+        otherDiscount = 0, taxAmount = 0, taxIncluded, total = display?.total || 0 } = display?.pricing || {};
+      const rows = [
+        ['Tạm tính', subtotal, false],
+        ['Khuyến mãi' + (promoCode ? ' · ' + promoCode : ''), promotionDiscount, true]
+      ];
+      if (memberDiscount) rows.push(['Chiết khấu thành viên', memberDiscount, true]);
+      if (!memberDiscount || otherDiscount) rows.push([memberDiscount ? 'Chiết khấu khác' : 'Chiết khấu', otherDiscount, true]);
+      if (taxAmount) rows.push([taxIncluded ? 'Thuế đã gồm trong giá' : 'Thuế', taxAmount, false]);
+      $('customerPriceBreakdown').innerHTML = rows.map(([label, amount, discount]) => `<div>
+        <dt>${escapeHtml(label)}</dt><dd class="${discount && amount ? 'customer-savings' : ''}">${discount && amount ? '−' : ''}${formatVND(amount)}</dd></div>`).join('');
+      $('customerOrderTotal').textContent = formatVND(total);
+    }
+
+    function renderSelfOrder(summary) {
+      const display = summary.totalQty ? { phase: 'DRAFT', total: summary.grandTotalPayable,
+        items: summary.cart.items, pricing: summary.customerPricing } : null;
+      renderCustomerOrder(display, 'Chọn món từ thực đơn.');
     }
 
     function renderCounter() {
-      const page = $('customerCounterPage');
-      if (page.hidden) return;
+      if (!$('view-customer').classList.contains('active') || customerCanOrder()) return;
       const live = window.CafeCloud.guestLive();
       const display = remoteScreen ? remoteDisplay : live ? null : localCounterDisplay();
-      const marker = JSON.stringify([counterConnection, display, live]);
-      if (page.dataset.displayMarker === marker) return;
-      page.dataset.displayMarker = marker;
-      const phase = display ? 'order' : 'idle';
-      if (remoteScreen && page.dataset.counterPhase && page.dataset.counterPhase !== phase) $('view-customer').scrollTop = 0;
-      page.dataset.counterPhase = phase;
-      $('counterOrderPanel').hidden = !display;
-      $('counterIdleMenu').hidden = Boolean(display) || live && !remoteScreen;
-      $('counterIdleMessage').textContent = counterConnection === 'offline' ? 'Mất kết nối với quầy. Đang thử kết nối lại…'
-        : counterConnection === 'unpaired' ? 'Mở lại màn hình từ nút Mở màn hình quầy ở máy bán hàng.'
-        : counterConnection === 'connecting' && remoteScreen ? 'Đang kết nối với quầy…' : 'Khi thu ngân chọn món, đơn của bạn sẽ hiển thị ở đây.';
-      const box = $('cfdPaymentCard');
-      box.hidden = !display || display.phase === 'DRAFT';
-      $('cfdTotalRow').hidden = !display || display.phase !== 'DRAFT';
-      if (!display) {
-        $('cfdOrderMetaBadge').textContent = '';
-        $('cfdCartMirrorList').replaceChildren();
-        box.replaceChildren();
-        return;
-      }
-      const titles = { DRAFT: 'Đang chọn món', PENDING: 'Chờ thanh toán', PAID: 'Đã thanh toán' };
-      $('cfdOrderMetaBadge').textContent = titles[display.phase] + ' · ' + display.orderNumber;
-      $('cfdCartMirrorList').innerHTML = display.items.map(item => `<div class="basket-line">
-        <div><strong>${Number(item.qty)} × ${escapeHtml(item.name)}</strong><small>${escapeHtml(itemModifiers(item))}</small></div>
-        <strong>${formatVND(item.lineTotal)}</strong></div>`).join('');
-      $('cfdGrandTotalDisplay').textContent = formatVND(display.total);
-      if (!box.hidden) drawPayment(box, display);
-      else box.replaceChildren();
+      const message = live && !remoteScreen ? 'Đơn đang chọn hiển thị trên màn hình ghép với quầy.'
+        : counterConnection === 'offline' ? 'Mất kết nối với quầy. Đang thử lại…'
+        : counterConnection === 'unpaired' ? 'Mở lại màn hình từ nút Mở màn hình quầy trên máy bán hàng.'
+        : counterConnection === 'connecting' && remoteScreen ? 'Đang kết nối với quầy…'
+        : 'Đơn sẽ hiển thị khi thu ngân chọn món.';
+      renderCustomerOrder(display, message);
     }
 
     function showPayment(summary, method, onConfirm, currentSummary = () => window.FnBDB.getActiveCartSummary()) {
@@ -602,16 +616,15 @@
       const id = escapeHtml(order.id);
       return `<div class="fulfillment-actions">
         <button type="button" class="util-btn" aria-pressed="${Boolean(order.priority)}" onclick="window.updateOrderPriority('${id}', ${!order.priority})">${order.priority ? 'Bỏ ưu tiên' : 'Ưu tiên'}</button>
-        ${order.pickupStatus === 'READY' ? `<button type="button" class="btn-touch btn-outline" onclick="window.callOrderChip('${id}')">${order.pickupNotifiedAt ? 'Báo lại' : 'Đã rung chip · Báo khách'}</button>` : ''}
-        ${order.pickupNotifiedAt ? `<button type="button" class="btn-touch btn-primary" onclick="window.collectPickup('${id}')">${completion}</button>` : ''}
+        ${order.pickupStatus === 'READY' ? `<button type="button" class="btn-touch btn-primary" onclick="window.collectPickup('${id}')">${completion}</button>` : ''}
       </div>`;
     }
 
     function pickupTicket(order, details = true) {
       return `<article class="erp-card pickup-ticket" data-priority="${Boolean(order.priority)}">
         <strong class="pickup-number">#${Number(order.buzzerNumber)}</strong>
-        <div><h2>${escapeHtml(order.orderNumber)} · ${order.pickupNotifiedAt ? 'Đã báo khách' : order.pickupStatus === 'READY' ? 'Đã pha xong' : 'Đang pha'}</h2>
-        <p>${order.priority ? 'Ưu tiên · ' : ''}${order.pickupStatus === 'READY' ? 'Bấm bộ phát chip tại quầy trước khi báo khách.' : 'Dự kiến ' + formatReadyTime(order.estimatedReadyAt)}</p>
+        <div><h2>${escapeHtml(order.orderNumber)} · ${order.pickupStatus === 'READY' ? 'Đã pha xong' : 'Đang pha'}</h2>
+        <p>${order.priority ? 'Ưu tiên · ' : ''}${order.pickupStatus === 'READY' ? 'Có thể xác nhận bàn giao.' : 'Dự kiến ' + formatReadyTime(order.estimatedReadyAt)}</p>
         ${details ? order.items.map(item => `<small>${item.qty} × ${escapeHtml(item.name)} · ${escapeHtml(itemModifiers(item))}</small>`).join('') : ''}</div>
         ${fulfillmentButtons(order, 'Đã giao và thu chip')}
       </article>`;
@@ -622,11 +635,6 @@
         .sort((a, b) => Number(Boolean(b.priority)) - Number(Boolean(a.priority)) || a.estimatedReadyAt - b.estimatedReadyAt);
       $('pickupQueue').innerHTML = active.map(order => pickupTicket(order)).join('') || '<p>Chưa có đơn đang chờ nhận đồ.</p>';
       $('kdsReadyList').innerHTML = active.filter(order => order.pickupStatus === 'READY').map(order => pickupTicket(order, false)).join('');
-      const publicOrders = window.CafeCloud?.publicPickupRows() || active.filter(order => order.buzzerNumber);
-      $('customerPickupQueue').innerHTML = publicOrders.map(order => `<div class="pickup-public-row" data-called="${Boolean(order.pickupNotifiedAt)}">
-        <strong>Chip #${Number(order.buzzerNumber)}</strong><span>${order.pickupNotifiedAt
-          ? 'Mời bạn nhận đồ' : order.pickupStatus === 'READY' ? 'Đang chuẩn bị giao' : 'Dự kiến ' + formatReadyTime(order.estimatedReadyAt)}</span></div>`).join('') ||
-          '<p>Chưa có số đang chờ.</p>';
       const chips = window.FnBDB.pickupChipOptions();
       const selected = Number(state().activeCart.buzzerNumber);
       $('posChipSelect').innerHTML = select({ '0': 'Chọn tự động', ...Object.fromEntries(chips.map(chip => [chip, 'Chip #' + chip])) }, String(selected || 0));
@@ -641,7 +649,6 @@
       } catch (error) { showToast('Chưa cập nhật đơn', error.message, 'warning'); }
     }
     window.collectPickup = id => fulfillmentAction('collectPickup', id);
-    window.callOrderChip = id => fulfillmentAction('notifyPickup', id);
     window.updateOrderPriority = (id, priority) => fulfillmentAction('setOrderPriority', id, priority);
 
     function openRefunds() {
@@ -689,12 +696,11 @@
       ['catalogSearch', 'catalogStatus'].forEach(id => $(id).addEventListener('input', renderCatalog));
       if (counterChannel) counterChannel.onmessage = renderCounter;
       window.addEventListener('storage', event => { if (event.key === counterStorage) renderCounter(); });
-      const params = new URLSearchParams(location.search);
-      if (params.get('role') === 'customer' && params.get('tab') === 'counter' && /^[A-Za-z0-9_-]{20,80}$/.test(params.get('screen') || '')) {
-        try { remoteScreen = { id: params.get('screen'), endpoint: baseUrl(window.CafeCloud.endpoint) }; } catch {}
+      if (customerParams.get('role') === 'customer' && /^[A-Za-z0-9_-]{20,80}$/.test(customerParams.get('screen') || '')) {
+        try { remoteScreen = { id: customerParams.get('screen'), endpoint: baseUrl(window.CafeCloud.endpoint) }; } catch {}
       }
       async function pollCounter() {
-        if (remoteScreen && !$('customerCounterPage').hidden) {
+        if (remoteScreen && $('view-customer').classList.contains('active')) {
           try {
             const reply = await request('/display/' + remoteScreen.id, {}, { endpoint: remoteScreen.endpoint, key: '' });
             remoteDisplay = reply.display;
@@ -712,6 +718,6 @@
     }
 
     return { bind, settings, applyStoreSettings, renderSettings, renderDelivery, renderCatalog, renderPickup, openMembers, openOffers,
-      showPayment, clearPendingPayment, counterUrl, renderCounter };
+      showPayment, clearPendingPayment, counterUrl, renderCounter, renderSelfOrder, customerCanOrder };
   };
 })(window);

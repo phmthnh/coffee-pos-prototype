@@ -452,21 +452,22 @@ export async function createStore(database, bootstrapKey) {
           && currentBank.bank === payment.bank && currentBank.account === payment.account && currentBank.owner === payment.owner) {
         return {
           phase: 'PENDING', method: payment.method, reference: payment.reference, total: payment.total,
-          orderNumber: summary.cart.orderNumber, items: counterItems(summary.cart.items), ...currentBank
+          orderNumber: summary.cart.orderNumber, items: counterItems(summary.cart.items),
+          pricing: summary.customerPricing, ...currentBank
         };
       }
     }
     if (register.lastOrderVersion === register.version && register.lastOrderId) {
       const order = shop.completedOrders.find(entry => entry.id === register.lastOrderId);
       if (order && !order.refund && ['PREPARING', 'READY'].includes(order.pickupStatus)) {
-        const { orderNumber, total, paymentMethod, buzzerNumber, estimatedReadyAt, pickupStatus, pickupNotifiedAt } = order;
-        return { phase: 'PAID', method: paymentMethod, orderNumber, total, buzzerNumber, estimatedReadyAt,
-          pickupStatus, pickupNotifiedAt, items: counterItems(order.items || []) };
+        const { orderNumber, total, paymentMethod, pickupStatus } = order;
+        const pricing = order.customerPricing || (await model(shop)).customerOrderPricing(order);
+        return { phase: 'PAID', method: paymentMethod, orderNumber, total, pickupStatus, items: counterItems(order.items || []), pricing };
       }
     }
     const summary = await paymentDetails(shop, register);
     return summary ? { phase: 'DRAFT', orderNumber: summary.cart.orderNumber, total: summary.grandTotalPayable,
-      items: counterItems(summary.cart.items) } : null;
+      items: counterItems(summary.cart.items), pricing: summary.customerPricing } : null;
   }
 
   return { route, authenticate, prepareCounterPayment, counterDisplay };

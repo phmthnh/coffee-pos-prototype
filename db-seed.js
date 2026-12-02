@@ -2522,10 +2522,11 @@
       : (state.taxConfig.vatPriceMode === 'INCLUSIVE'
         ? Math.round(finalTotal * (vatRate / (1 + vatRate)))
         : Math.round(finalTotal * vatRate));
-    const grandTotalPayable = (isHkd || state.taxConfig.vatPriceMode === 'INCLUSIVE')
-      ? finalTotal
-      : finalTotal + vatAmount;
+    const taxIncluded = isHkd || state.taxConfig.vatPriceMode === 'INCLUSIVE';
+    const grandTotalPayable = taxIncluded ? finalTotal : finalTotal + vatAmount;
     const netBeforeTax = isHkd ? finalTotal : (grandTotalPayable - vatAmount);
+    const memberApplied = Math.min(totalDiscount, memberDiscount);
+    const promotionApplied = Math.min(totalDiscount - memberApplied, voucherDiscount);
 
     return {
       cart: Object.assign({}, cart, { items: enrichedItems }),
@@ -2538,12 +2539,24 @@
       vatAmount: vatAmount,
       netBeforeTax: netBeforeTax,
       grandTotalPayable: grandTotalPayable,
+      customerPricing: { subtotal, promotionDiscount: promotionApplied, promoCode: promotionApplied ? offer.code : '',
+        memberDiscount: memberApplied, otherDiscount: totalDiscount - memberApplied - promotionApplied,
+        taxAmount: vatAmount, taxIncluded, total: grandTotalPayable },
       totalAccountingCogs: totalAccountingCogs,
       totalMarketCogs: totalMarketCogs,
       estimatedGrossMarginPct: netBeforeTax > 0
         ? Number((((netBeforeTax - totalMarketCogs) / netBeforeTax) * 100).toFixed(1))
         : 0
     };
+  }
+
+  function customerOrderPricing(order) {
+    if (order.customerPricing) return order.customerPricing;
+    const { total } = order;
+    const subtotal = order.subtotal ?? total;
+    const otherDiscount = order.discount || 0;
+    return { subtotal, otherDiscount, taxAmount: order.vatOutput ?? order.taxAmount ?? 0,
+      taxIncluded: total === subtotal - otherDiscount, total };
   }
 
   function getActiveCartSummary() {
@@ -2744,7 +2757,7 @@
 
   function collectPickup(id) {
     const order = state.completedOrders.find(entry => entry.id === id);
-    if (!order || order.pickupStatus !== 'READY' || !order.pickupNotifiedAt) return null;
+    if (!order || order.pickupStatus !== 'READY') return null;
     order.pickupStatus = 'COLLECTED';
     order.collectedAt = Date.now();
     if (state.delivery?.[id]) Object.assign(state.delivery[id], { status: 'HANDED_OFF', updatedAt: localDateTime() });
@@ -2925,6 +2938,7 @@
       buzzerNumber: chip, estimatedReadyAt: eta, pickupStatus: 'PREPARING',
       shiftCode: state.shiftInfo.shiftCode, memberId: summary.cart.sharedMember ? null : summary.cart.customerId,
       subtotal: summary.subtotal,
+      customerPricing: summary.customerPricing,
       discount: summary.totalDiscount,
       netBeforeTax: summary.netBeforeTax,
       taxAmount: summary.vatAmount,
@@ -3536,6 +3550,7 @@
     getPayrollSummary: getPayrollSummary,
     calculatePnLReport: calculatePnLReport,
     computeCartSummary: computeCartSummary,
+    customerOrderPricing,
     getActiveCartSummary: getActiveCartSummary,
     buildCupStickersForOrder: buildCupStickersForOrder,
 

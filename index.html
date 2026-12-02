@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Quầy Cà Phê · POS &amp; Quản lý</title>
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=12" />
   <link rel="stylesheet" href="workspace.css?v=5" />
-  <link rel="stylesheet" href="operations.css?v=11" />
+  <link rel="stylesheet" href="operations.css?v=12" />
 </head>
 <body>
   <div class="app-shell">
@@ -80,7 +80,7 @@
               <span>Nhận đơn</span>
               <span class="kbd-badge">F1</span>
             </button>
-            <button type="button" class="sub-tab-btn" data-staff-tab="pickup" onclick="window.switchStaffTab('pickup')">Chip rung</button>
+            <button type="button" class="sub-tab-btn" data-staff-tab="pickup" onclick="window.switchStaffTab('pickup')">Nhận đồ</button>
             <button type="button" class="sub-tab-btn" data-staff-tab="kds" onclick="window.switchStaffTab && window.switchStaffTab('kds')">
               <span>Pha chế</span>
               <span class="status-pill warning" id="kdsPendingTabBadge">3 đơn chờ</span>
@@ -241,7 +241,7 @@
         <!-- STAFF SUB-PANEL 1B: TABLE FLOOR PLAN & MERGE/TRANSFER TABLES (F4) -->
         <div class="sub-panel" id="staff-panel-pickup">
           <section class="ops-page pickup-page">
-            <header class="ops-heading"><div><h1>Chip rung và nhận đồ</h1><p>Theo dõi chip đã giao cho khách và thu hồi chip sau khi nhận đồ.</p></div></header>
+            <header class="ops-heading"><div><h1>Nhận đồ</h1><p>Xác nhận bàn giao sau khi pha chế xong.</p></div></header>
             <div id="pickupQueue" class="pickup-grid"></div>
           </section>
         </div>
@@ -390,55 +390,49 @@
            ROLE 2: KHÁCH HÀNG (CFD DUAL SCREEN & QR TABLE SELF-ORDERING)
            ================================================================== -->
       <section class="role-view" id="view-customer" data-role-view="customer">
-        <div class="customer-view-tabs" aria-label="Màn hình khách hàng">
-          <button type="button" class="sub-tab-btn active" data-customer-tab="menu" onclick="window.switchCustomerTab('menu')">Đặt món</button>
-          <button type="button" class="sub-tab-btn" data-customer-tab="counter" onclick="window.switchCustomerTab('counter')">Đơn tại quầy</button>
-        </div>
         <div class="customer-page customer-menu-page" id="customerMenuPage">
           <header class="customer-menu-header">
             <div>
               <p data-customer-branch></p><h1 data-customer-brand>Quầy Cà Phê</h1><p id="customerTagline"></p>
             </div>
-            <a id="customerPickupLink" class="customer-route" href="?role=customer&amp;tab=counter&amp;view=guest&amp;live=1">Theo dõi chip</a>
+            <a class="customer-route customer-order-jump" href="#customerBasket">Xem đơn và tổng tiền</a>
           </header>
-          <p id="customerServiceNote" class="customer-service-note" hidden>Đặt món, đăng ký thành viên hoặc tích điểm tại quầy.</p>
-          <section id="customerOffers" class="customer-offers" aria-label="Ưu đãi cửa hàng"></section>
           <div class="customer-order-layout">
-            <div class="customer-menu" id="qrMobileMenuContainer"></div>
-            <aside class="customer-basket" id="customerBasket" aria-label="Giỏ hàng">
-              <h2>Giỏ hàng</h2>
-              <div id="qrBasketPreview"></div>
-              <div class="customer-total"><span>Tổng cộng</span><strong id="qrCartTotalAmount">0 đ</strong></div>
-              <button type="button" class="btn-touch btn-primary" id="qrReviewButton" onclick="window.openQrCartReviewModal()">Xem đơn (<span id="qrCartCount">0</span>)</button>
-              <p class="customer-order-status" id="qrOrderStatus" aria-live="polite"></p>
-              <details>
-                <summary>Tích điểm thành viên</summary>
-                <div class="customer-loyalty">
-                  <input type="tel" id="qrCustomerPhoneInput" placeholder="Số điện thoại" aria-label="Số điện thoại thành viên" />
-                  <button type="button" class="btn-touch btn-outline" onclick="window.lookupQrLoyaltyMember()">Tra cứu</button>
-                  <small id="qrLoyaltyStatusText" aria-live="polite"></small><button id="qrCreateMember" class="btn-touch btn-outline" type="button" onclick="window.createQrDemoMember()" hidden>Tạo hồ sơ mới</button>
-                </div>
+            <section class="customer-catalog-pane" aria-label="Thực đơn">
+              <details id="customerOfferSection" class="customer-offers" hidden>
+                <summary>Ưu đãi tại quầy</summary>
+                <div id="customerOffers"></div>
               </details>
-              <button type="button" class="customer-invoice" onclick="window.openModal('vatInvoiceModal')">Yêu cầu hóa đơn</button>
+              <div class="customer-menu" id="qrMobileMenuContainer"></div>
+            </section>
+            <aside class="customer-basket" id="customerBasket" aria-labelledby="customerOrderHeading">
+              <header class="customer-order-header">
+                <h2 id="customerOrderHeading">Đơn của bạn</h2>
+                <p id="customerOrderState" role="status"></p>
+              </header>
+              <div class="customer-order-scroll" id="customerOrderScroll">
+                <div id="customerOrderItems"></div>
+                <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
+              </div>
+              <div id="qrOrderActions" hidden>
+                <button type="button" class="btn-touch btn-primary" id="qrReviewButton" onclick="window.openQrCartReviewModal()">Xem đơn (<span id="qrCartCount">0</span>)</button>
+                <p class="customer-order-status" id="qrOrderStatus" aria-live="polite"></p>
+                <details>
+                  <summary>Tích điểm thành viên</summary>
+                  <div class="customer-loyalty">
+                    <input type="tel" id="qrCustomerPhoneInput" placeholder="Số điện thoại" aria-label="Số điện thoại thành viên" />
+                    <button type="button" class="btn-touch btn-outline" onclick="window.lookupQrLoyaltyMember()">Tra cứu</button>
+                    <small id="qrLoyaltyStatusText" aria-live="polite"></small><button id="qrCreateMember" class="btn-touch btn-outline" type="button" onclick="window.createQrDemoMember()" hidden>Tạo hồ sơ mới</button>
+                  </div>
+                </details>
+                <button type="button" class="customer-invoice" onclick="window.openModal('vatInvoiceModal')">Yêu cầu hóa đơn</button>
+              </div>
+              <footer class="customer-price-footer">
+                <dl id="customerPriceBreakdown"></dl>
+                <div class="customer-total"><span>Tổng thanh toán</span><strong id="customerOrderTotal">0 đ</strong></div>
+              </footer>
             </aside>
           </div>
-        </div>
-        <div class="customer-page customer-counter-page" id="customerCounterPage" hidden>
-          <header class="customer-menu-header">
-            <div><p data-customer-branch></p><h1 data-customer-brand>Quầy Cà Phê</h1><p>Thanh toán và theo dõi số chip nhận đồ</p></div><a id="customerMenuLink" class="customer-route" href="?role=customer&amp;view=guest&amp;live=1">Xem thực đơn</a>
-          </header>
-          <div class="counter-layout">
-            <div class="counter-summary" id="counterOrderPanel" hidden>
-              <h2 id="cfdOrderMetaBadge" aria-live="polite"></h2><div id="cfdCartMirrorList"></div>
-              <div class="customer-total" id="cfdTotalRow"><span>Tổng thanh toán</span><strong id="cfdGrandTotalDisplay">0 đ</strong></div>
-              <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
-            </div>
-            <section class="counter-summary" aria-labelledby="pickupHeading"><h2 id="pickupHeading">Nhận đồ tại quầy</h2><div class="customer-pickup" id="customerPickupQueue" aria-live="polite"></div></section>
-          </div>
-          <section class="counter-idle catalog-only" id="counterIdleMenu" aria-labelledby="counterIdleHeading" hidden>
-            <h2 id="counterIdleHeading">Thực đơn tại quầy</h2><p id="counterIdleMessage" role="status"></p>
-            <div class="customer-menu" id="counterMenuPreview"></div>
-          </section>
         </div>
       </section>
 
@@ -1140,10 +1134,10 @@
   <!-- Scripts: Database Seed & Core Calculation Engine + Full Interactive App -->
   <script src="vendor/sql-wasm.js"></script>
   <script src="sql-engine.js?v=9"></script>
-  <script src="db-seed.js?v=9"></script>
+  <script src="db-seed.js?v=12"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="operations.js?v=11"></script>
-  <script src="cloud-store.js?v=11"></script>
-  <script src="app.js?v=11"></script>
+  <script src="operations.js?v=12"></script>
+  <script src="cloud-store.js?v=12"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>
