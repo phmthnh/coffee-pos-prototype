@@ -2231,7 +2231,7 @@
     });
 
     // 2. Session orders created live during prototype usage (explicitly tagged isSessionOrder === true)
-    const sessionOrders = (state.completedOrders || []).filter(function (o) { return o.isSessionOrder === true && o.refund?.status !== 'REFUNDED'; });
+    const sessionOrders = (state.completedOrders || []).filter(function (o) { return o.isSessionOrder === true; });
 
     let sessionGrossBillings = 0;
     let sessionDiscount = 0;
@@ -2246,16 +2246,17 @@
     sessionOrders.forEach(function (o) {
       const oSubtotal = Number(o.subtotal || 0);
       const oDiscount = Number(o.discount || 0);
-      sessionGrossBillings += oSubtotal;
-      sessionDiscount += oDiscount;
       sessionAccCogs += Number(o.accountingCogs || 0);
       sessionMktCogs += Number(o.marketCogs || 0);
-
-      sessionNetRevenue += o.netBeforeTax;
-      sessionVat += o.vatOutput ?? o.taxAmount ?? 0;
       if (o.channel === 'GRABFOOD') sessionGrabFee += o.channelCommission || 0;
       if (o.channel === 'SHOPEEFOOD') sessionShopeeFee += o.channelCommission || 0;
       sessionPaymentFee += o.paymentMdrFee || 0;
+      if (o.refund?.status === 'REFUNDED') return;
+
+      sessionGrossBillings += oSubtotal;
+      sessionDiscount += oDiscount;
+      sessionNetRevenue += o.netBeforeTax;
+      sessionVat += o.vatOutput ?? o.taxAmount ?? 0;
     });
 
     const totalTheoreticalAccCogs = baselineTheoreticalAccCogs + sessionAccCogs;

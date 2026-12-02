@@ -30,6 +30,10 @@
       items_count INTEGER NOT NULL, is_sample INTEGER NOT NULL CHECK (is_sample IN (0, 1))
     );
     CREATE INDEX IF NOT EXISTS idx_order_report ON orders (is_sample, created_at, channel);
+    CREATE TABLE IF NOT EXISTS order_refunds (
+      order_id TEXT PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+      confirmed_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS order_items (
       order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
       position INTEGER NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL,
@@ -115,7 +119,7 @@
     const oldMovements = new Set((previous?.inventoryMovements || []).map(move => move.id));
 
     transaction(db, function () {
-      if (reset) db.run('DELETE FROM orders; DELETE FROM inventory_movements; DELETE FROM market_quotes; DELETE FROM ingredients;');
+      if (reset) db.run('DELETE FROM order_refunds; DELETE FROM orders; DELETE FROM inventory_movements; DELETE FROM market_quotes; DELETE FROM ingredients;');
       next.rawMaterials.forEach(function (raw) {
         if (JSON.stringify(oldIngredients.get(raw.id)) === JSON.stringify(raw)) return;
         db.run(`INSERT INTO ingredients VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -136,9 +140,10 @@
         });
       });
       next.completedOrders.forEach(function (order) {
-        if (order.refund?.status === 'REFUNDED') {
-          if (oldOrders.has(order.id)) db.run('DELETE FROM orders WHERE id = ?', [order.id]);
-        } else if (!oldOrders.has(order.id)) writeOrder(db, order);
+        if (!oldOrders.has(order.id)) writeOrder(db, order);
+        if (order.refund?.status === 'REFUNDED' && oldOrders.get(order.id)?.refund?.status !== 'REFUNDED') {
+          db.run('INSERT INTO order_refunds VALUES (?, ?) ON CONFLICT(order_id) DO NOTHING', [order.id, order.refund.confirmedAt]);
+        }
       });
       (next.inventoryMovements || []).forEach(function (move) {
         if (oldMovements.has(move.id)) return;
@@ -272,12 +277,18 @@
   function ledger(database, from = '', to = '', channelCode = '') {
     const conditions = "WHERE is_sample = 0 AND (? = '' OR created_at >= ?) AND (? = '' OR created_at < date(?, '+1 day')) AND (? = '' OR channel = ?)";
     const parameters = [from, from, to, to, channelCode, channelCode];
+    const totals = getRows(database, `SELECT COUNT(*) AS orders, COALESCE(SUM(items_count), 0) AS items,
+      COUNT(*) FILTER (WHERE channel_fee IS NULL OR payment_fee IS NULL) AS orders_with_unknown_fees,
+      ${moneyColumns.map(column => 'COALESCE(SUM(' + column + '), 0) AS ' + column).join(', ')}
+      FROM orders ${conditions}`, parameters)[0];
+    const refunds = getRows(database, `SELECT COUNT(*) AS count, COALESCE(SUM(total), 0) AS total,
+      COALESCE(SUM(net_before_tax), 0) AS net_before_tax, COALESCE(SUM(vat_amount), 0) AS vat
+      FROM order_refunds JOIN orders ON orders.id = order_refunds.order_id ${conditions.replaceAll('created_at', 'confirmed_at')}`, parameters)[0];
     return {
-      totals: getRows(database, `SELECT COUNT(*) AS orders, COALESCE(SUM(items_count), 0) AS items,
-        COUNT(*) FILTER (WHERE channel_fee IS NULL OR payment_fee IS NULL) AS orders_with_unknown_fees,
-        ${moneyColumns.map(column => 'COALESCE(SUM(' + column + '), 0) AS ' + column).join(', ')}
-        FROM orders ${conditions}`, parameters)[0],
-      orders: getRows(database, 'SELECT * FROM orders ' + conditions + ' ORDER BY created_at DESC, rowid DESC', parameters)
+      totals: { ...totals, refunded: refunds.total, refund_count: refunds.count, net_collected: totals.total - refunds.total,
+        after_refunds_before_tax: totals.net_before_tax - refunds.net_before_tax, after_refunds_vat: totals.vat_amount - refunds.vat },
+      orders: getRows(database, 'SELECT orders.*, confirmed_at AS refunded_at FROM orders LEFT JOIN order_refunds ON orders.id = order_refunds.order_id ' +
+        conditions + ' ORDER BY created_at DESC, orders.rowid DESC', parameters)
     };
   }
 

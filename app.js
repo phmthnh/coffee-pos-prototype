@@ -1626,7 +1626,7 @@
   function renderManagerDashboard() {
     const { totals, orders } = window.FnBSQL.report();
     $('dashboardSales').innerHTML = [
-      ['Tổng thu', formatVND(totals.total)],
+      ['Thực thu sau hoàn', formatVND(totals.net_collected)],
       ['Đơn đã ghi nhận', totals.orders],
       ['Món đã bán', totals.items],
       ['Giá vốn WAC', formatVND(totals.accounting_cogs)]
@@ -1636,7 +1636,7 @@
       return {
         name: channel.label.split(' (')[0],
         count: sales.length,
-        total: sales.reduce((sum, order) => sum + order.total, 0),
+        total: sales.reduce((sum, order) => sum + (order.refunded_at ? 0 : order.total), 0),
         fees: sales.reduce((sum, order) => sum + order.channel_fee, 0)
       };
     });
@@ -2093,11 +2093,13 @@
       return;
     }
     const totals = report.totals;
-    const margin = totals.net_before_tax - totals.accounting_cogs - totals.channel_fee - totals.payment_fee;
+    const margin = totals.after_refunds_before_tax - totals.accounting_cogs - totals.channel_fee - totals.payment_fee;
     $('ledgerSummary').innerHTML = [
       ['Đơn đã ghi nhận', totals.orders],
-      ['Tổng thu', formatVND(totals.total)],
-      ['Doanh thu chưa VAT', formatVND(totals.net_before_tax)],
+      ['Tổng đã thu', formatVND(totals.total)],
+      ['Đã hoàn trong kỳ', formatVND(totals.refunded)],
+      ['Thực thu sau hoàn', formatVND(totals.net_collected)],
+      ['Doanh thu chưa VAT sau hoàn', formatVND(totals.after_refunds_before_tax)],
       ['Giá vốn WAC', formatVND(totals.accounting_cogs)],
       ['Phí kênh và thanh toán đã ghi', formatVND(totals.channel_fee + totals.payment_fee)],
       ['Còn lại sau giá vốn và phí đã ghi', formatVND(margin)]
@@ -2108,7 +2110,7 @@
       $('ledgerFeeStatus').textContent = '';
     }
     body.innerHTML = report.orders.map(order => `
-      <tr><td>${escapeHtml(order.order_number)}</td><td>${escapeHtml(order.created_at)}</td>
+      <tr><td>${escapeHtml(order.order_number)}${order.refunded_at ? ' · Đã hoàn' : ''}</td><td>${escapeHtml(order.created_at)}</td>
       <td>${escapeHtml(order.service_location)}</td><td>${formatVND(order.discount)}</td>
       <td>${formatVND(order.vat_amount)}</td><td>${formatVND(order.total)}</td><td>${formatVND(order.accounting_cogs)}</td></tr>`
     ).join('') || '<tr><td colspan="7">Chưa có đơn trong khoảng đã chọn.</td></tr>';
@@ -2128,10 +2130,10 @@
     const report = filteredLedger();
     if (!report) return;
     const headers = ['Đơn', 'Thời gian', 'Kênh', 'Vị trí', 'Thanh toán', 'Tạm tính', 'Giảm giá',
-      'Doanh thu trước VAT', 'VAT', 'Tổng thu', 'Giá vốn WAC', 'Giá vốn tham chiếu', 'Phí kênh', 'Phí thanh toán'];
+      'Doanh thu trước VAT', 'VAT', 'Tổng thu', 'Giá vốn WAC', 'Giá vốn tham chiếu', 'Phí kênh', 'Phí thanh toán', 'Thời gian hoàn', 'Số tiền hoàn'];
     const rows = report.orders.map(o => [o.order_number, o.created_at, o.channel, o.service_location,
       o.payment_method, o.subtotal, o.discount, o.net_before_tax, o.vat_amount,
-      o.total, o.accounting_cogs, o.market_cogs, o.channel_fee, o.payment_fee]);
+      o.total, o.accounting_cogs, o.market_cogs, o.channel_fee, o.payment_fee, o.refunded_at, o.refunded_at ? o.total : 0]);
     const csvCell = value => {
       const cell = String(value ?? '');
       return '"' + (typeof value === 'string' && /^[=+@-]/.test(cell.trimStart()) ? "'" : '') + cell.replaceAll('"', '""') + '"';
