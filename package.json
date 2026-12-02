@@ -1,0 +1,7 @@
+{
+  "name": "coffee-pos-prototype",
+  "private": true,
+  "engines": { "node": "24.x" },
+  "scripts": { "shared": "node server/start.mjs" },
+  "dependencies": { "@libsql/client": "^0.17.0" }
+}

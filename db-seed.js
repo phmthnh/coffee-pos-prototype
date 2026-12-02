@@ -2499,24 +2499,16 @@
       });
     });
 
-    // Member discount
-    let memberDiscount = 0;
-    if (cart.customerId) {
-      const mem = state.loyaltyMembers.find(function (m) { return m.id === cart.customerId; });
-      if (mem && mem.discountPct > 0) {
-        memberDiscount = Math.round(subtotal * (mem.discountPct / 100));
-      }
-    }
-
-    // Voucher discount (applied after member discount or capped at subtotal)
-    let voucherDiscount = 0;
-    if (cart.voucherCode) {
-      const v = state.vouchers.find(function (x) { return x.code.toUpperCase() === cart.voucherCode.toUpperCase(); });
-      if (v && subtotal >= v.minOrder) {
-        const baseForVoucher = Math.max(0, subtotal - memberDiscount);
-        voucherDiscount = v.type === 'PERCENT' ? Math.round(baseForVoucher * (v.value / 100)) : v.value;
-      }
-    }
+    const member = cart.sharedMember || state.loyaltyMembers.find(entry => entry.id === cart.customerId);
+    const memberDiscount = member ? Math.round(subtotal * member.discountPct / 100) : 0;
+    const offer = activeOffers(cart, subtotal).find(entry => entry.code === cart.voucherCode);
+    const eligibleSubtotal = offer?.code === 'TCH15' ? enrichedItems.filter(line => {
+      const product = state.menuItems.find(item => item.id === line.itemId);
+      return ['tea', 'freeze'].includes(product?.iconType);
+    }).reduce((sum, line) => sum + line.lineTotal, 0) : subtotal;
+    const baseForOffer = Math.max(0, eligibleSubtotal - Math.round(memberDiscount * (subtotal ? eligibleSubtotal / subtotal : 0)));
+    const voucherDiscount = !offer ? 0 : offer.type === 'PERCENT'
+      ? Math.round(baseForOffer * offer.value / 100) : offer.value;
 
     const totalDiscount = Math.min(subtotal, Math.max(0, memberDiscount + voucherDiscount + (Number(cart.manualDiscount) || 0)));
     const finalTotal = Math.max(0, subtotal - totalDiscount);
@@ -2560,7 +2552,7 @@
    */
   function addToCart(itemId, options, channel) {
     const item = state.menuItems.find(function (m) { return m.id === itemId; });
-    if (!item || item.isOutOfStock) return null;
+    if (!item || item.archived || item.isOutOfStock) return null;
 
     const opts = options || {};
     const size = opts.size || 'M';
@@ -2737,7 +2729,7 @@
     const consumption = new Map();
     for (const item of summary.cart.items) {
       const product = state.menuItems.find(entry => entry.id === item.itemId);
-      if (!product || product.isOutOfStock || !Number.isInteger(item.qty) || item.qty <= 0) {
+      if (!product || product.archived || product.isOutOfStock || !Number.isInteger(item.qty) || item.qty <= 0) {
         lastOrderError = 'Kiểm tra lại số lượng và tình trạng bán của ' + item.name + '.';
         return null;
       }
@@ -2811,6 +2803,7 @@
       customerName: summary.cart.customerName || 'Khách lẻ',
       customerPhone: summary.cart.customerPhone || '',
       paymentMethod: payMethod,
+      ...(summary.cart.sharedMember ? { sharedMemberId: summary.cart.sharedMember.id, loyaltyEndpoint: summary.cart.sharedMember.endpoint, loyaltySynced: false } : {}),
       buzzerNumber: opts.buzzerNumber || summary.cart.buzzerNumber || null,
       subtotal: summary.subtotal,
       discount: summary.totalDiscount,
@@ -2829,6 +2822,15 @@
     };
     completedOrder.cupStickers = buildCupStickersForOrder(completedOrder);
     state.completedOrders.unshift(completedOrder);
+    if (['GRABFOOD', 'SHOPEEFOOD'].includes(channel.code)) {
+      state.delivery ||= {};
+      state.delivery[orderId] = {
+        status: 'PREPARING', partnerCode: summary.cart.partnerCode || '', recipient: summary.cart.deliveryRecipient || '',
+        phone: summary.cart.deliveryPhone || '', address: summary.cart.deliveryAddress || '',
+        courier: summary.cart.deliveryCourier || '', note: summary.cart.deliveryNote || '',
+        updatedAt: timeStr
+      };
+    }
 
     // 4. Update Shift Z-Report & Loyalty points
     if (payMethod === 'CASH') {
@@ -2842,7 +2844,7 @@
       state.shiftInfo.eWalletSalesToday = (state.shiftInfo.eWalletSalesToday || 0) + summary.grandTotalPayable;
     }
 
-    if (summary.cart.customerId) {
+    if (summary.cart.customerId && !summary.cart.sharedMember) {
       const mem = state.loyaltyMembers.find(function (m) { return m.id === summary.cart.customerId; });
       if (mem) {
         const addedPts = Math.floor(summary.grandTotalPayable / 10000);
@@ -3060,6 +3062,9 @@
     const idx = state.kdsTickets.findIndex(function (k) { return k.id === kdsId; });
     if (idx === -1) return null;
     const ticket = state.kdsTickets.splice(idx, 1)[0];
+    if (state.delivery?.[ticket.orderId]?.status === 'PREPARING') {
+      Object.assign(state.delivery[ticket.orderId], { status: 'READY', updatedAt: localDateTime() });
+    }
     const prepSec = Math.max(5, Math.floor((Date.now() - (ticket.createdAt || Date.now())) / 1000));
     ticket.status = 'COMPLETED';
     ticket.preparationSeconds = prepSec;
@@ -3261,6 +3266,104 @@
     return state;
   }
 
+  function activeOffers(cart, subtotal) {
+    const today = localDateTime().slice(0, 10);
+    const categories = new Set((cart.items || []).map(line => state.menuItems.find(item => item.id === line.itemId)?.iconType));
+    return state.vouchers.filter(offer => {
+      if (offer.disabled || (offer.startsOn && today < offer.startsOn) || (offer.endsOn && today > offer.endsOn)) return false;
+      if (subtotal < offer.minOrder) return false;
+      if (offer.code === 'TCH15') return categories.has('tea') || categories.has('freeze');
+      if (offer.code === 'COMBOSANG') return categories.has('coffee') && categories.has('bakery');
+      if (offer.code === 'VIPDIAMOND') return false; // Legacy redemption requires a points debit.
+      return true;
+    });
+  }
+
+  function saveOffer(input, originalCode) {
+    const validDate = value => !value || /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
+      && new Date(value).toISOString().slice(0, 10) === value;
+    if (!/^[A-Z0-9_-]{2,24}$/.test(input.code) || !input.title.trim()
+        || !['FIXED', 'PERCENT'].includes(input.type) || !Number.isSafeInteger(input.value) || input.value < 1
+        || (input.type === 'PERCENT' && input.value > 100) || !Number.isSafeInteger(input.minOrder) || input.minOrder < 0
+        || !validDate(input.startsOn) || !validDate(input.endsOn)
+        || (input.startsOn && input.endsOn && input.startsOn > input.endsOn)) {
+      throw new Error('Kiểm tra mã, mức giảm, số tiền tối thiểu và thời gian áp dụng.');
+    }
+    if (input.code !== originalCode && state.vouchers.some(offer => offer.code === input.code)) {
+      throw new Error('Mã ưu đãi đã được dùng.');
+    }
+    const index = state.vouchers.findIndex(offer => offer.code === originalCode);
+    if (index < 0) state.vouchers.push(input);
+    else state.vouchers[index] = input;
+    if (originalCode && state.activeCart.voucherCode === originalCode) state.activeCart.voucherCode = input.disabled ? '' : input.code;
+    saveToStorage('OFFER_UPDATED');
+  }
+
+  const productGroups = { coffee: 'Cà phê', tea: 'Trà', freeze: 'Đá xay', bakery: 'Bánh' };
+
+  function saveCatalogItem(input, id) {
+    const target = state.menuItems.find(item => item.id === id);
+    const sku = input.sku.trim().toUpperCase();
+    if (!/^[A-Z0-9_-]{2,24}$/.test(sku) || !input.name.trim() || !Object.hasOwn(productGroups, input.iconType)
+        || ['S', 'M', 'L'].some(size => !Number.isSafeInteger(input.prices[size]) || input.prices[size] < 1)) {
+      throw new Error('Kiểm tra tên, SKU, danh mục và giá nguyên VND.');
+    }
+    if (state.menuItems.some(item => item.id !== id && item.sku.toUpperCase() === sku)) throw new Error('SKU đã được dùng.');
+    let photoUrl = '';
+    if (input.photoUrl) {
+      const url = new URL(input.photoUrl);
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Ảnh món cần địa chỉ HTTPS.');
+      photoUrl = url.href;
+    }
+    const template = state.menuItems.find(item => item.id === input.templateId);
+    const recipe = template || target;
+    if (!recipe?.bomBaseM?.length || (recipe.iconType === 'bakery') !== (input.iconType === 'bakery')) {
+      throw new Error('Chọn định lượng của một món cùng loại đồ uống hoặc bánh.');
+    }
+    const patch = {
+      name: input.name.trim(), sku, iconType: input.iconType, category: recipe.iconType === input.iconType
+        ? recipe.category : productGroups[input.iconType],
+      prices: input.iconType === 'bakery' ? { S: input.prices.M, M: input.prices.M, L: input.prices.M } : input.prices,
+      photoUrl, bomBaseM: structuredClone(recipe.bomBaseM), semiFinishedBatchId: recipe.semiFinishedBatchId || null
+    };
+    if (target) Object.assign(target, patch);
+    else state.menuItems.push({ ...patch, id: 'MNU-' + global.crypto.randomUUID(), shortcut: sku.toLowerCase(), soldCountToday: 0 });
+    saveToStorage('CATALOG_UPDATED');
+  }
+
+  function setProductArchived(id, archived) {
+    const item = state.menuItems.find(entry => entry.id === id);
+    if (!item) return;
+    item.archived = archived;
+    saveToStorage('CATALOG_UPDATED');
+  }
+
+  function saveStoreSettings(settings) {
+    state.storeSettings = settings;
+    saveToStorage('SETTINGS_UPDATED');
+  }
+
+  function saveDelivery(id, patch) {
+    const order = state.completedOrders.find(entry => entry.id === id && ['GRABFOOD', 'SHOPEEFOOD'].includes(entry.channel));
+    if (!order) throw new Error('Không tìm thấy đơn giao hàng.');
+    state.delivery ||= {};
+    const current = state.delivery[id] || {
+      status: state.kdsTickets.some(ticket => ticket.orderId === id) ? 'PREPARING' : 'HISTORY'
+    };
+    if (patch.status && !(current.status === 'READY' && patch.status === 'HANDED_OFF')) {
+      throw new Error('Chỉ bàn giao đơn đã pha xong.');
+    }
+    state.delivery[id] = { ...current, ...patch, updatedAt: localDateTime() };
+    saveToStorage('DELIVERY_UPDATED');
+  }
+
+  function acknowledgeLoyalty(id) {
+    const order = state.completedOrders.find(entry => entry.id === id);
+    if (!order || order.loyaltySynced) return;
+    order.loyaltySynced = true;
+    saveToStorage('LOYALTY_SYNCED');
+  }
+
   // Expose Public API on window.FnBDB
   global.FnBDB = {
     initialize: initialize,
@@ -3275,6 +3378,7 @@
     },
     formatVND: formatVND,
     resetDemoData: resetDemoData,
+    activeOffers, saveOffer, saveCatalogItem, setProductArchived, saveStoreSettings, saveDelivery, acknowledgeLoyalty,
 
     // Calculators
     calculateItemRecipeCost: calculateItemRecipeCost,

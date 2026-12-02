@@ -18,3 +18,17 @@ SQLite WebAssembly chạy trong trình duyệt và lưu bản nhị phân qua In
 Dữ liệu gắn với địa chỉ web và hồ sơ trình duyệt. Hai tab cùng địa chỉ và hồ sơ có thể đồng bộ. Đồng bộ giữa điện thoại và máy POS cần cơ sở dữ liệu dùng chung qua một API. Bản web mô phỏng thanh toán, kiểm soát vai trò và yêu cầu hóa đơn.
 
 [Kịch bản Microsoft SQL Server](database/fnb_sqlserver_schema_and_test.sql) thuộc thiết kế cho chặng ứng dụng có backend. Trang web dùng SQLite.
+
+## Vận hành tại quầy
+
+- **Bán hàng → Bàn** gom bàn theo khu vực. **Pha chế** hiển thị thẻ đơn và thời gian chờ. **Vận chuyển** gom đơn GrabFood và ShopeeFood, cho phép ghi người nhận, địa chỉ, mã đối tác, tài xế và xác nhận bàn giao sau khi pha xong.
+- **Hiện VietQR** đưa số tiền và mã lên màn hình quầy. Thu ngân xác nhận sau khi đối chiếu tiền. **Thu tiền mặt** hiển thị số tiền và phương thức trên màn hình quầy. Mã QR mặc định là minh họa. Nếu nhập thông tin người nhận trong **Cài đặt chung**, ảnh VietQR được tạo bằng Quick Link.
+- **Quản lý → Thực đơn & ưu đãi** cho phép thêm món, dùng lại định lượng, sửa giá và ảnh, ẩn hoặc mở bán, và đặt lịch ưu đãi theo ngày. Các chỉnh sửa này lưu trong SQLite của quầy. Ảnh minh họa mặc định được phục vụ cùng trang GitHub Pages.
+
+## VIP dùng chung và màn hình quầy từ xa
+
+Backend dùng SQLite qua Turso trên Vercel. Dự án Vercel cần `TURSO_DATABASE_URL` và `TURSO_AUTH_TOKEN` do tích hợp Turso cấp, cùng `CAFE_STAFF_KEY` ngẫu nhiên từ 24 ký tự lưu dưới dạng biến môi trường nhạy cảm. API tự tạo bảng hồ sơ VIP, giao dịch tích điểm và phiên hiển thị thanh toán khi khởi tạo. Cổng tra cứu và cập nhật hồ sơ cần khóa nhân viên. Khách ở màn hình quầy từ xa chỉ thấy phương thức, mã đơn và số tiền của phiên hiển thị ngắn hạn.
+
+Ở mỗi quầy, mở **Cài đặt → Hệ thống dùng chung**, nhập địa chỉ HTTPS của backend và khóa để mở phiên. Tạo hoặc sửa VIP từ **Thêm khách thành viên**. Điểm được ghi một lần cho mỗi mã đơn, kể cả khi một yêu cầu được gửi lại.
+
+Để kiểm thử tại máy phát triển, dùng Node.js 24, đặt `CAFE_STAFF_KEY` rồi chạy `npm run shared`. Backend lắng nghe ở `http://127.0.0.1:8788`. Có thể đặt `CAFE_SQLITE_FILE` để chọn nơi lưu tệp SQLite máy chủ. Mở giao diện từ `http://127.0.0.1:8765` rồi nhập địa chỉ backend này trong cài đặt.
