@@ -29,13 +29,13 @@
     splitMode: 'ITEMS',           // 'ITEMS' | 'EQUAL'
     splitEqualParts: 2,
     zReportCounts: {
-      500000: 12,
-      200000: 15,
-      100000: 10,
-      50000: 6,
-      20000: 5,
-      10000: 4,
-      5000: 2,
+      500000: 0,
+      200000: 0,
+      100000: 0,
+      50000: 0,
+      20000: 0,
+      10000: 0,
+      5000: 0,
       2000: 0,
       1000: 0
     },
@@ -253,7 +253,7 @@
   };
 
   window.openDualWindow = function () {
-    const url = window.location.pathname + '?role=customer&tab=counter';
+    const url = window.location.pathname + '?role=customer&tab=counter&view=guest';
     window.open(url, '_blank', 'width=1180,height=800');
     showToast(
       'Đã mở Cửa sổ phụ Khách hàng (CFD)',
@@ -311,36 +311,12 @@
   // ============================================================================
   function renderTopBar() {
     const st = window.FnBDB.getState();
-    const inv = window.FnBDB.getInventoryAndMarketAnalysis();
-
-    const kdsCountEl = $('navKdsCount');
-    if (kdsCountEl) kdsCountEl.textContent = String((st.kdsTickets || []).length);
-
-    const kdsTabBadge = $('kdsPendingTabBadge');
-    if (kdsTabBadge) kdsTabBadge.textContent = (st.kdsTickets || []).length + ' đơn chờ';
-
-    const priceAlertEl = $('navPriceAlertCount');
-    if (priceAlertEl) priceAlertEl.textContent = String(inv.summary.priceCreepCount);
-
-    const mgrCreepBadge = $('mgrPriceCreepBadge');
-    if (mgrCreepBadge) mgrCreepBadge.textContent = inv.summary.priceCreepCount + ' Cảnh báo giá';
-
-    const shiftBadge = $('activeShiftBadge');
-    if (shiftBadge && st.shiftInfo) {
-      shiftBadge.textContent = st.shiftInfo.shiftCode + ': ' + st.shiftInfo.cashierName;
-    }
-
-    const parkedCount = $('parkedCountText');
-    if (parkedCount) parkedCount.textContent = String((st.heldOrders || []).length);
-
-    const occupiedCount = (st.tables || []).filter(function (t) { return t.status === 'OCCUPIED'; }).length;
-    const occBadge = $('occupiedTableCountBadge');
-    if (occBadge) occBadge.textContent = occupiedCount + '/' + (st.tables || []).length + ' Bàn';
+    $('parkedCountText').textContent = String(st.heldOrders.length);
+    $('kdsPendingTabBadge').textContent = st.kdsTickets.length + ' đơn chờ';
+    const occupied = st.tables.filter(table => table.status === 'OCCUPIED').length;
+    $('occupiedTableCountBadge').textContent = occupied + '/' + st.tables.length + ' bàn';
   }
 
-  // ============================================================================
-  // 6. ROLE 1: STAFF POS, FLOOR PLAN, KDS & Z-REPORT
-  // ============================================================================
   function renderStaffView() {
     renderPosCategoriesAndMenu();
     renderPosActiveCart();
@@ -1045,7 +1021,7 @@
 
       showReceiptPreviewModal(completed, given, change);
       showToast(
-        'Thanh toán thành công đơn ' + completed.orderNumber + '!',
+        'Đã ghi đơn thử nghiệm ' + completed.orderNumber,
         'Đã đẩy lệnh pha chế sang KDS Quầy Bar, tự động trừ kho nguyên liệu BOM và cập nhật Báo cáo P&L (' + formatVND(completed.total) + ').',
         'success'
       );
@@ -1812,6 +1788,7 @@
   function renderMarketPriceAndBomPanel() {
     const st = window.FnBDB.getState();
     const inv = window.FnBDB.getInventoryAndMarketAnalysis();
+    $('mgrPriceCreepBadge').textContent = inv.summary.priceCreepCount + ' cảnh báo giá';
 
     const mktBody = $('marketPriceTableBody');
     if (mktBody) {
@@ -2649,7 +2626,7 @@
     }
 
     window.addEventListener('keydown', function (ev) {
-      if ($('itemEditor').open) return;
+      if ($('itemEditor').open || document.body.classList.contains('guest-display')) return;
       const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
       const isInputFocused = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
@@ -2799,6 +2776,9 @@
       const tabParam = params.get('tab');
       if (roleParam && ['staff', 'customer', 'manager', 'admin'].includes(roleParam)) {
         uiState.activeRole = roleParam;
+      }
+      if (roleParam === 'customer' && params.get('view') === 'guest') {
+        document.body.classList.add('guest-display');
       }
       if (roleParam === 'customer' && params.get('table')) {
         const table = params.get('table');

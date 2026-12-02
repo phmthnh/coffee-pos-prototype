@@ -28,16 +28,14 @@
 
       <!-- 4-Role Switcher -->
       <nav class="role-switcher" aria-label="Bộ chuyển đổi 4 Vai trò">
-        <button type="button" class="role-tab-btn active" data-role="staff" id="roleBtnStaff" onclick="window.switchRole && window.switchRole('staff')">
+        <button type="button" class="role-tab-btn" data-role="staff" id="roleBtnStaff" onclick="window.switchRole && window.switchRole('staff')">
           <span>Bán hàng</span>
-          <span class="role-badge-count" id="navKdsCount">3</span>
         </button>
         <button type="button" class="role-tab-btn" data-role="customer" id="roleBtnCustomer" onclick="window.switchRole && window.switchRole('customer')">
           <span>Khách hàng</span>
         </button>
         <button type="button" class="role-tab-btn" data-role="manager" id="roleBtnManager" onclick="window.switchRole && window.switchRole('manager')">
           <span>Quản lý</span>
-          <span class="role-badge-count" id="navPriceAlertCount" style="background: var(--status-danger);">2</span>
         </button>
         <button type="button" class="role-tab-btn" data-role="admin" id="roleBtnAdmin" onclick="window.switchRole && window.switchRole('admin')">
           <span>Quản trị</span>
@@ -455,7 +453,7 @@
           </header>
           <div class="customer-order-layout">
             <div class="customer-menu" id="qrMobileMenuContainer"></div>
-            <aside class="customer-basket">
+            <aside class="customer-basket" aria-label="Giỏ hàng">
               <h2>Giỏ hàng</h2>
               <div id="qrBasketPreview"></div>
               <div class="customer-total"><span>Tổng cộng</span><strong id="qrCartTotalAmount">0 đ</strong></div>

@@ -1812,6 +1812,11 @@
       items: [], customerId: null, customerName: 'Khách lẻ', customerPhone: '',
       customerTier: '', tableId: null, tableName: 'Tại quầy'
     });
+    Object.assign(seed.shiftInfo, {
+      openedAt: localDateTime(), cashSalesToday: 0, vietQrSalesToday: 0,
+      cardSalesToday: 0, eWalletSalesToday: 0, cashInDrawerExpected: seed.shiftInfo.openingFloatCash,
+      refundsOrVoidsCount: 0, refundsOrVoidsAmount: 0
+    });
     return seed;
   }
 
@@ -3232,9 +3237,6 @@
     return closedRecord;
   }
 
-  /**
-   * Triggers Cloud-Edge Multi-Branch Sync (Flushes Offline Outbox for Thảo Điền branch)
-   */
   function requestVatInvoice(payload) {
     const order = state.completedOrders.find(entry => entry.id === payload.orderId && entry.isSessionOrder);
     if (!order) return null;

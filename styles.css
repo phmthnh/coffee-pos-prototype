@@ -1871,3 +1871,13 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .ledger-note { margin: 0 16px 8px; color: var(--text-secondary); }
 .ledger-note:empty { display: none; }
+
+.role-view.active { animation: none; }
+.guest-display .top-navbar { min-height: 55px; justify-content: flex-start; }
+.guest-display :is(.role-switcher, .top-utilities, .customer-view-tabs) { display: none; }
+@media (max-width: 680px) {
+  .customer-basket { padding: 10px 12px; }
+  .customer-basket h2, #qrBasketPreview { display: none; }
+  .customer-basket .customer-total { margin-top: 0; }
+  .customer-basket details { margin-top: 8px; }
+}
