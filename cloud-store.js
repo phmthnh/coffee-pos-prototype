@@ -23,7 +23,7 @@
     'addToCart','updateCartItem','removeCartItem','setCartMeta','clearCart','holdCart','restoreHeldCart','deleteHeldCart',
     'checkoutActiveCart','bumpKdsTicket','collectPickup','notifyPickup','setOrderPriority','refundOrder','openShift','saveDelivery','saveOffer','saveCatalogItem','setProductArchived',
     'updateRawMaterialMarketPrice','updateIngredientProfile','createPurchaseOrderReceipt','recordInventoryWasteOrStocktake','updateStaffPayroll',
-    'toggleMenuItemOutOfStock','closeShiftZReport','saveStoreSettings','updateTaxConfig'
+    'toggleMenuItemOutOfStock','closeShiftZReport','saveStoreSettings','updateTaxConfig','recordCashDrawerRequest'
   ];
   const roleLabels = { CASHIER:'Thu ngân', BARISTA:'Pha chế', MANAGER:'Quản lý', ADMIN:'Quản trị viên' };
 

@@ -100,7 +100,7 @@ const permissions = {
   saveOffer: managers, saveCatalogItem: managers, setProductArchived: managers,
   updateRawMaterialMarketPrice: managers, createPurchaseOrderReceipt: managers, recordInventoryWasteOrStocktake: managers,
   updateIngredientProfile: managers, updateStaffPayroll: managers, toggleMenuItemOutOfStock: managers, closeShiftZReport: staff,
-  saveStoreSettings: ['ADMIN'], updateTaxConfig: ['ADMIN']
+  saveStoreSettings: ['ADMIN'], updateTaxConfig: ['ADMIN'], recordCashDrawerRequest: staff
 };
 
 function validateLine(model, input = {}, editing) {
@@ -307,7 +307,13 @@ export async function createStore(database, bootstrapKey) {
         const { defaultBeverageVatPct, vatPriceMode, taxMethod } = args[0] || {};
         if (![0,8,10].includes(defaultBeverageVatPct) || !['INCLUSIVE','EXCLUSIVE'].includes(vatPriceMode) ||
             !['DEDUCTION','DIRECT_HKD'].includes(taxMethod)) throw error('Cấu hình thuế không hợp lệ.');
-        result=engine.updateTaxConfig({defaultBeverageVatPct,vatPriceMode,taxMethod});
+        const expenses = args[1];
+        if (expenses !== undefined && ![expenses?.rent, expenses?.utilities].every(value => Number.isSafeInteger(value) && value >= 0)) {
+          throw error('Chi phí cố định phải là số nguyên không âm.');
+        }
+        result=engine.updateTaxConfig({defaultBeverageVatPct,vatPriceMode,taxMethod}, expenses);
+      } else if (name === 'recordCashDrawerRequest') {
+        result=engine.recordCashDrawerRequest();
       } else {
         result=engine[name](...args);
       }

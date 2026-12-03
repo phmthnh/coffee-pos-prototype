@@ -2462,6 +2462,14 @@
     return logEntry;
   }
 
+  function recordCashDrawerRequest(approvedByPin = false) {
+    const entry = addAuditLog(approvedByPin ? 'Thu ngân POS (quản lý duyệt PIN)' : 'Thu ngân POS',
+      'CASHIER', 'NO_SALE_OPEN_DRAWER', 'CASH_DRAWER',
+      'Ghi yêu cầu mở két thủ công ngoài giao dịch', {}, { drawerStatus: 'REQUESTED', approvedByPin });
+    saveToStorage('CASH_DRAWER_REQUESTED');
+    return entry;
+  }
+
   /**
    * Computes summary for ANY cart payload (activeCart, Split Bill sub-order, or Customer QR Order)
    * without mutating state.activeCart!
@@ -3278,8 +3286,19 @@
   /**
    * Updates Tax Configuration (8% vs 10% VAT, Deduction vs Direct HKD)
    */
-  function updateTaxConfig(patch) {
+  function updateTaxConfig(patch, expenses) {
     const beforeSnap = Object.assign({}, state.taxConfig);
+    const afterExpenses = {};
+    if (expenses !== undefined) {
+      const rent = state.fixedOpexItems?.find(item => item.id === 'OPEX-01');
+      const utilities = state.fixedOpexItems?.find(item => item.id === 'OPEX-02');
+      if (!rent || !utilities || !Number.isSafeInteger(expenses?.rent) || expenses.rent < 0 ||
+          !Number.isSafeInteger(expenses.utilities) || expenses.utilities < 0) return null;
+      beforeSnap.fixedExpenses = { rent: rent.monthlyAmount, utilities: utilities.monthlyAmount };
+      rent.monthlyAmount = expenses.rent;
+      utilities.monthlyAmount = expenses.utilities;
+      afterExpenses.fixedExpenses = { rent: rent.monthlyAmount, utilities: utilities.monthlyAmount };
+    }
     Object.assign(state.taxConfig, patch);
     addAuditLog(
       'System Admin',
@@ -3288,7 +3307,7 @@
       'SYSTEM_TAX_ENGINE',
       'Cập nhật cấu hình Thuế: Phương pháp ' + state.taxConfig.taxMethod + ', VAT Đồ uống ' + state.taxConfig.defaultBeverageVatPct + '%, TNDN ' + state.taxConfig.citRatePct + '%',
       beforeSnap,
-      state.taxConfig
+      { ...state.taxConfig, ...afterExpenses }
     );
     saveToStorage('TAX_CONFIG_UPDATED', state.taxConfig);
     return state.taxConfig;
@@ -3573,7 +3592,8 @@
     updateTaxConfig: updateTaxConfig,
     updateStaffPayroll: updateStaffPayroll,
     requestVatInvoice: requestVatInvoice,
-    addAuditLog: addAuditLog
+    addAuditLog: addAuditLog,
+    recordCashDrawerRequest: recordCashDrawerRequest
   };
 
 })(typeof window !== 'undefined' ? window : globalThis);

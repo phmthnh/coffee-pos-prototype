@@ -11,6 +11,20 @@ Prototype bán hàng tại quầy, pha chế, nhận đồ bằng chip rung và 
 - **Quản lý → Giá & định lượng**. Nhập đơn giá VND theo đơn vị tồn kho, ngày và nguồn từ báo giá của nhà cung cấp. Báo giá mới nhất cập nhật giá tham chiếu. Nhập phiếu mua hàng để cập nhật giá WAC.
 - **Quản trị → Cơ sở dữ liệu**. Chạy đối soát 100, 1.000 hoặc 5.000 đơn mẫu trên SQLite riêng. Bài kiểm thử kiểm tra số bản ghi, tổng tiền, chi tiết món và tính toàn vẹn. Có thể tải file SQLite của dữ liệu phiên làm việc.
 
+### Kiểm thử tự động
+
+Với Node.js 24, chạy `npm ci`. Cài Chromium bằng `npx playwright-core install chromium` hoặc dùng Edge sẵn có trên Windows. Có thể đặt `QA_BROWSER_EXECUTABLE` thành đường dẫn tới trình duyệt Chromium tương thích.
+
+| Lệnh | Phạm vi |
+| --- | --- |
+| `npm test` | API, trình duyệt và tải đồng thời |
+| `npm run test:api` | Phân quyền, giỏ nháp, giao dịch, kho, thành viên, hoàn tiền, ca làm và sổ SQL |
+| `npm run test:browser` | Bán hàng, menu khách cập nhật theo quầy, VietQR, quản lý, CSV và 5.000 đơn mẫu trên SQLite của trình duyệt |
+| `npm run test:load` | 12 thu ngân, 48 đơn, số chip, tổng tiền và tính toàn vẹn SQLite |
+| `npm run test:release` | Điều kiện phát hành cho mở két, in phiếu, in tem, chốt ca, lưu chi phí và thao tác bàn phím. Lệnh báo lỗi nếu còn điều kiện chưa đạt. |
+
+Các ca tự động chạy trên máy cục bộ với SQLite trong bộ nhớ, tài khoản thử được tạo riêng và thông tin QR giả. Cần kiểm thử riêng với thiết bị in, két tiền, ngân hàng và môi trường Vercel/Turso trước khi vận hành thật.
+
 ## Cơ sở dữ liệu
 
 Turso giữ dữ liệu hoạt động dùng chung. SQLite WebAssembly đọc dữ liệu được phép xem để hiển thị báo cáo. Chế độ dữ liệu mẫu dùng SQLite trong trình duyệt và lưu riêng theo hồ sơ trên thiết bị. Giá dùng số nguyên VND, tồn kho dùng đơn vị phần triệu và ngày báo cáo theo múi giờ Việt Nam.
@@ -22,6 +36,8 @@ Turso giữ dữ liệu hoạt động dùng chung. SQLite WebAssembly đọc d�
 - **Bán hàng → Chip rung** hiển thị đơn đang pha và đã sẵn sàng, rồi trả chip về danh sách trống khi đã giao. **Pha chế** hiển thị thẻ đơn và thời gian chờ. **Vận chuyển** gom đơn GrabFood và ShopeeFood, cho phép ghi người nhận, địa chỉ, mã đối tác, tài xế và xác nhận bàn giao sau khi pha xong.
 - **Hiện VietQR** đưa số tiền và mã lên màn hình quầy. Thu ngân xác nhận sau khi đối chiếu tiền. **Thu tiền mặt** hiển thị số tiền và phương thức trên màn hình quầy. Mã QR mặc định là minh họa. Nếu nhập thông tin người nhận trong **Cài đặt chung**, ảnh VietQR được tạo bằng Quick Link.
 - **Quản lý → Thực đơn & ưu đãi** cho phép thêm món, dùng lại định lượng, sửa giá và ảnh, ẩn hoặc mở bán, và đặt lịch ưu đãi theo ngày. Trong phiên có đăng nhập, các chỉnh sửa này lưu dùng chung trên Turso. Ảnh minh họa mặc định được phục vụ cùng trang GitHub Pages.
+- **In phiếu** và **In tem** mở hộp thoại in của trình duyệt. Chọn máy in và giấy phù hợp tại quầy. Nút **Mở két** ghi yêu cầu vào nhật ký. Người có quyền thực hiện mở két bằng chìa khóa.
+- **Kết ca** tính cả số tiền nhập ở ô **Tiền mặt đếm ngoài bảng**. Kiểm tra số tiền thực đếm trước khi xác nhận chốt ca.
 
 ## Đăng nhập và dữ liệu dùng chung
 

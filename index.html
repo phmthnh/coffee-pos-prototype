@@ -6,7 +6,7 @@
   <title>Quầy Cà Phê · POS &amp; Quản lý</title>
   <link rel="stylesheet" href="styles.css?v=12" />
   <link rel="stylesheet" href="workspace.css?v=5" />
-  <link rel="stylesheet" href="operations.css?v=12" />
+  <link rel="stylesheet" href="operations.css?v=13" />
 </head>
 <body>
   <div class="app-shell">
@@ -367,6 +367,10 @@
                     </tbody>
                   </table>
                 </div>
+                <label class="cash-count-extra" for="zReportOtherCash">
+                  Tiền mặt đếm ngoài bảng (đ)
+                  <input type="number" id="zReportOtherCash" class="market-price-input mono" min="0" max="1000000000" step="1" value="0" required />
+                </label>
               </div>
 
               <!-- Z-Report Summary Preview -->
@@ -902,38 +906,41 @@
               <div class="erp-card-header">
                 <h3 class="erp-card-title">⚙️ CẤU HÌNH THUẾ SUẤT (GTGT / TNDN) &amp; CHI PHÍ CỐ ĐỊNH BẮT BUỘC TOÀN HỆ THỐNG</h3>
               </div>
-              <div style="padding:20px; display:flex; flex-direction:column; gap:16px;">
+              <form id="taxAndOpexForm">
+              <fieldset id="taxAndOpexFields" class="tax-opex-fields">
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
                   <div>
-                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">Thuế Suất GTGT (VAT %) Đồ Uống &amp; Bánh:</label>
-                    <select id="cfgVatRate" class="search-input" style="padding:0 12px;" onchange="window.saveTaxAndOpexConfig && window.saveTaxAndOpexConfig()">
+                    <label for="cfgVatRate" style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">Thuế Suất GTGT (VAT %) Đồ Uống &amp; Bánh:</label>
+                    <select id="cfgVatRate" class="search-input" style="padding:0 12px;">
+                      <option value="0">0%</option>
                       <option value="8" selected>8% (Chính sách giảm thuế GTGT F&amp;B)</option>
                       <option value="10">10% (Thuế suất GTGT tiêu chuẩn)</option>
                       <option value="4.5">4.5% (Mô hình Hộ kinh doanh thuế khoán)</option>
                     </select>
                   </div>
                   <div>
-                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">Phương Thức Hiển Thị Giá Trên Menu POS:</label>
-                    <select id="cfgTaxInclusive" class="search-input" style="padding:0 12px;" onchange="window.saveTaxAndOpexConfig && window.saveTaxAndOpexConfig()">
+                    <label for="cfgTaxInclusive" style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">Phương Thức Hiển Thị Giá Trên Menu POS:</label>
+                    <select id="cfgTaxInclusive" class="search-input" style="padding:0 12px;">
                       <option value="INCLUSIVE" selected>Giá đã bao gồm VAT (Tax Inclusive - Chuẩn Highlands/TCH)</option>
                       <option value="EXCLUSIVE">Giá chưa gồm VAT (Cộng thêm VAT khi thanh toán)</option>
                     </select>
                   </div>
                   <div>
-                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">Chi Phí Thuê Mặt Bằng Cố Định / Tháng (VNĐ):</label>
-                    <input type="number" min="1" id="cfgRentMonthly" class="search-input mono" style="padding:0 12px;" value="55000000" onchange="window.saveTaxAndOpexConfig && window.saveTaxAndOpexConfig()" />
+                    <label for="cfgRentMonthly" style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">Chi Phí Thuê Mặt Bằng Cố Định / Tháng (VNĐ):</label>
+                    <input type="number" min="0" step="1" required id="cfgRentMonthly" class="search-input mono" style="padding:0 12px;" />
                   </div>
                   <div>
-                    <label style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">Chi Phí Điện, Nước &amp; Tiện Ích Bắt Buộc / Tháng (VNĐ):</label>
-                    <input type="number" min="1" id="cfgUtilitiesMonthly" class="search-input mono" style="padding:0 12px;" value="16800000" onchange="window.saveTaxAndOpexConfig && window.saveTaxAndOpexConfig()" />
+                    <label for="cfgUtilitiesMonthly" style="display:block; font-size:12px; font-weight:700; margin-bottom:6px;">Chi Phí Điện, Nước &amp; Tiện Ích Bắt Buộc / Tháng (VNĐ):</label>
+                    <input type="number" min="0" step="1" required id="cfgUtilitiesMonthly" class="search-input mono" style="padding:0 12px;" />
                   </div>
                 </div>
                 <div style="display:flex; justify-content:flex-end;">
-                  <button type="button" class="btn-touch btn-primary" onclick="window.saveTaxAndOpexConfig && window.saveTaxAndOpexConfig()">
+                  <button type="submit" class="btn-touch btn-primary">
                     <span>💾 Lưu Cấu Hình &amp; Cập Nhật Tức Thì Báo Cáo P&amp;L</span>
                   </button>
                 </div>
-              </div>
+              </fieldset>
+              </form>
             </div>
           </div>
         </div>
@@ -1028,6 +1035,7 @@
         </div>
         <div class="modal-body" id="receiptModalBody"></div>
         <div class="modal-footer">
+          <button type="button" class="btn-touch btn-outline" onclick="window.printReceipt()">In phiếu</button>
           <button type="button" class="btn-touch btn-primary" onclick="window.closeModal && window.closeModal('receiptModal')">✓ Hoàn Tất &amp; Tiếp Tục Bán Hàng</button>
         </div>
       </div>
@@ -1089,7 +1097,7 @@
     </div>
 
     <!-- 8. Reusable Dynamic Action Modal (Parked Orders, Merge Tables, PO Receipt, Waste, KPI Bonus, QR Cart) -->
-    <div class="modal-backdrop" id="dynamicActionModal">
+    <div class="modal-backdrop" id="dynamicActionModal" role="dialog" aria-modal="true" aria-labelledby="dynamicModalTitle">
       <div class="modal-dialog" style="max-width:640px;">
         <div class="modal-header">
           <h3 class="erp-card-title" id="dynamicModalTitle">THAO TÁC NGHIỆP VỤ</h3>
@@ -1132,12 +1140,13 @@
   </div>
 
   <!-- Scripts: Database Seed & Core Calculation Engine + Full Interactive App -->
+  <div id="posPrintDocument" aria-hidden="true"></div>
   <script src="vendor/sql-wasm.js"></script>
   <script src="sql-engine.js?v=9"></script>
-  <script src="db-seed.js?v=12"></script>
+  <script src="db-seed.js?v=13"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="operations.js?v=12"></script>
-  <script src="cloud-store.js?v=12"></script>
-  <script src="app.js?v=12"></script>
+  <script src="operations.js?v=13"></script>
+  <script src="cloud-store.js?v=13"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>

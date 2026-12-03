@@ -558,7 +558,7 @@
         '<div class="payment-review">' + summary.cart.items.map(item =>
           '<p><strong>' + item.qty + ' × ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(itemModifiers(item)) + '</small></p>').join('') +
         '</div><section class="counter-payment" id="staffPaymentCard"></section>',
-        '<button type="button" class="btn-touch btn-outline" id="cancelQrPayment">Quay lại sửa đơn</button>' +
+        '<button type="button" class="btn-touch btn-outline" id="cancelQrPayment" data-modal-focus>Quay lại sửa đơn</button>' +
         '<button type="button" class="btn-touch btn-outline" id="copyCounterLink">Sao chép link màn hình quầy</button>' +
         '<button type="button" class="btn-touch btn-primary" id="confirmQrPayment">Xác nhận đã nhận tiền</button>');
       drawPayment($('staffPaymentCard'), display);

@@ -12,6 +12,9 @@
   // 1. UI STATE & CONFIGURATION
   // ============================================================================
   let operations;
+  let dynamicModalTrigger;
+  const cashDenominations = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000];
+  const modalControls = 'button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href]';
   const uiState = {
     activeRole: 'staff',          // 'staff' | 'customer' | 'manager' | 'admin'
     activeStaffTab: 'pos',        // 'pos' | 'tables' | 'kds' | 'zreport'
@@ -28,17 +31,10 @@
     splitSelectedUids: {},
     splitMode: 'ITEMS',           // 'ITEMS' | 'EQUAL'
     splitEqualParts: 2,
-    zReportCounts: {
-      500000: 0,
-      200000: 0,
-      100000: 0,
-      50000: 0,
-      20000: 0,
-      10000: 0,
-      5000: 0,
-      2000: 0,
-      1000: 0
-    },
+    zReportCounts: {},
+    zReportOtherCash: 0,
+    drawerRequestPending: false,
+    taxConfigDirty: false,
     qrCart: [],
     qrTableName: 'Tại quầy',
     qrMember: null,
@@ -154,6 +150,8 @@
   }
 
   function openDynamicModal(title, bodyHtml, footerHtml) {
+    const modal = $('dynamicActionModal');
+    if (!modal.classList.contains('open')) dynamicModalTrigger = document.activeElement;
     const t = $('dynamicModalTitle');
     const b = $('dynamicModalBody');
     const f = $('dynamicModalFooter');
@@ -161,6 +159,8 @@
     if (b) b.innerHTML = bodyHtml || '';
     if (f) f.innerHTML = footerHtml || '';
     window.openModal('dynamicActionModal');
+    const first = modal.querySelector('[data-modal-focus]') || b.querySelector(modalControls) || modal.querySelector('.modal-header button');
+    first.focus({ preventScroll: true });
   }
 
   // ============================================================================
@@ -279,7 +279,12 @@
   window.closeModal = function (modalId) {
     operations?.clearPendingPayment(modalId);
     const el = $(modalId);
-    if (el) el.classList.remove('open');
+    if (!el?.classList.contains('open')) return;
+    el.classList.remove('open');
+    if (modalId === 'dynamicActionModal') {
+      if (dynamicModalTrigger?.isConnected) dynamicModalTrigger.focus({ preventScroll: true });
+      dynamicModalTrigger = null;
+    }
   };
 
   window.toggleTheme = function () {
@@ -317,7 +322,7 @@
       const role = window.CafeCloud.actor().role;
       const required = roleKeyOverride || 'CASHIER';
       if (role === 'ADMIN' || role === required || role === 'MANAGER' && required !== 'ADMIN') {
-        actionCallback();
+        actionCallback({ approvedByPin: false });
       } else {
         showToast('Thao tác cần vai trò phù hợp', 'Đăng nhập bằng tài khoản được cấp quyền.', 'warning');
       }
@@ -1064,7 +1069,7 @@
 
     body.innerHTML =
       '<div style="display:flex; flex-direction:column; gap:14px;">' +
-        '<div style="background:#FFF; color:#111; padding:16px; border-radius:10px; font-family:var(--font-mono); box-shadow:var(--shadow-md);">' +
+        '<div class="receipt-document" style="background:#FFF; color:#111; padding:16px; border-radius:10px; font-family:var(--font-mono); box-shadow:var(--shadow-md);">' +
           '<div style="text-align:center; border-bottom:2px dashed #222; padding-bottom:8px; margin-bottom:8px;">' +
             '<div style="font-weight:800; font-size:15px;">' + escapeHtml(operations.settings().storeName) + '</div>' +
             '<div style="font-size:11px;">' + escapeHtml(operations.settings().branchName) + '</div>' +
@@ -1091,22 +1096,43 @@
     window.openModal('receiptModal');
   }
 
+  function clearPrintDocument() {
+    document.body.classList.remove('printing-pos-document');
+    $('posPrintDocument').replaceChildren();
+  }
+
+  function printDocument(...pages) {
+    $('posPrintDocument').replaceChildren(...pages);
+    document.body.classList.add('printing-pos-document');
+    try {
+      window.print();
+    } catch (error) {
+      clearPrintDocument();
+      showToast('Chưa mở được hộp thoại in', error.message, 'warning');
+    }
+  }
+
+  window.printReceipt = function () {
+    const receipt = $('receiptModalBody').querySelector('.receipt-document');
+    if (receipt) printDocument(receipt.cloneNode(true));
+  };
+
   window.triggerOpenCashDrawer = function () {
+    if (uiState.drawerRequestPending) return;
     requireManagerPinOrExecute(
       'PERM_OPEN_DRAWER',
-      'Mở két đựng tiền mặt không qua giao dịch thanh toán (No-Sale Cash Drawer Open - F11)',
-      function (actorInfo) {
-        window.FnBDB.addAuditLog(
-          actorInfo.actor || 'Thu ngân POS',
-          'CASHIER',
-          'NO_SALE_OPEN_DRAWER',
-          'CASH_DRAWER_RJ11_PORT',
-          'Kích hoạt xung điện RJ11 mở két tiền mặt tại quầy (F11)',
-          { drawerStatus: 'LOCKED' },
-          { drawerStatus: 'OPENED_PULSE_SENT', approvedByPin: actorInfo.approvedByPin }
-        );
-        showToast('Đã mở Két đựng tiền (F11)', 'Lệnh mở két RJ11 đã thực thi và lưu vết vào Nhật ký hệ thống (Audit Logs).', 'info');
-        renderAll();
+      'Ghi yêu cầu mở két tiền mặt ngoài giao dịch (F11)',
+      async function ({ approvedByPin }) {
+        uiState.drawerRequestPending = true;
+        try {
+          window.FnBDB.recordCashDrawerRequest(approvedByPin);
+          await window.FnBSQL.flush();
+          showToast('Đã ghi yêu cầu mở két', 'Người có quyền mở két bằng chìa khóa tại quầy.', 'info');
+        } catch (error) {
+          showToast('Chưa ghi được yêu cầu mở két', error.message, 'warning');
+        } finally {
+          uiState.drawerRequestPending = false;
+        }
       },
       'CASHIER'
     );
@@ -1227,37 +1253,33 @@
     }
   }
 
+  function cupStickerContent(sticker, cupLabel) {
+    return '<header><strong>' + escapeHtml(sticker.orderNumber) + '</strong><span>' + escapeHtml(cupLabel) + '</span></header>' +
+      '<strong class="cup-sticker-item">' + escapeHtml(sticker.itemName) + ' · ' + escapeHtml(sticker.size) + '</strong>' +
+      '<div>' + escapeHtml(sticker.sugar) + '% đường · ' + escapeHtml(sticker.ice) + '</div>' +
+      (sticker.toppingsText ? '<div>+ ' + escapeHtml(sticker.toppingsText) + '</div>' : '') +
+      (sticker.note ? '<div>' + escapeHtml(sticker.note) + '</div>' : '');
+  }
+
   window.previewKdsCupSticker = function (ticketId, itemIdx) {
     const st = window.FnBDB.getState();
     const tk = (st.kdsTickets || []).find(function (k) { return k.id === ticketId; });
     if (!tk || !tk.items[itemIdx]) return;
 
-    // Use FnBDB.buildCupStickersForOrder so cup index accurately accounts for qty > 1!
     const stickers = window.FnBDB.buildCupStickersForOrder(tk);
-    let offset = 0;
-    for (let i = 0; i < itemIdx; i++) {
-      offset += (Number(tk.items[i].qty) || 1);
-    }
-    const targetSticker = stickers[offset] || stickers[0];
+    const offset = tk.items.slice(0, itemIdx).reduce((sum, item) => sum + (Number(item.qty) || 1), 0);
     const itemQty = Number(tk.items[itemIdx].qty) || 1;
-    const cupRangeLabel = itemQty > 1
-      ? ('Ly ' + (offset + 1) + '–' + (offset + itemQty) + '/' + targetSticker.totalCups)
-      : ('Ly ' + targetSticker.cupNumber + '/' + targetSticker.totalCups);
-
-    const stickerEl = $('kdsLiveCupStickerPreview');
-    if (stickerEl && targetSticker) {
-      stickerEl.innerHTML =
-        '<div style="display:flex; justify-content:space-between; font-weight:800; font-size:13px; border-bottom:1px solid #333; padding-bottom:3px;">' +
-          '<span>' + escapeHtml(targetSticker.orderNumber) + ' (' + escapeHtml(targetSticker.tableName) + ')</span>' +
-          '<span>' + escapeHtml(cupRangeLabel) + '</span>' +
-        '</div>' +
-        '<div style="font-weight:800; font-size:14px; margin:4px 0;">' + escapeHtml(targetSticker.itemName.toUpperCase()) + ' (SIZE ' + escapeHtml(targetSticker.size) + ')</div>' +
-        '<div style="font-size:11px;">• ' + escapeHtml(targetSticker.sugar) + '% Đường | ' + escapeHtml(targetSticker.ice) + '</div>' +
-        (targetSticker.toppingsText ? '<div style="font-size:11px; font-weight:700;">• + ' + escapeHtml(targetSticker.toppingsText) + '</div>' : '') +
-        (targetSticker.note ? '<div style="font-size:10px; font-style:italic;">• "' + escapeHtml(targetSticker.note) + '"</div>' : '') +
-        '<div style="font-size:10px; color:#555; margin-top:4px;">' + new Date().toLocaleTimeString('vi-VN') + ' • CN Nguyễn Huệ</div>';
-    }
-    showToast('Đã in ' + itemQty + ' Tem dán ly (' + cupRangeLabel + ')', 'Đã gửi lệnh in TSPL 50x30mm cho món: ' + targetSticker.itemName + ' (Size ' + targetSticker.size + ').', 'info');
+    const itemStickers = stickers.slice(offset, offset + itemQty);
+    const first = itemStickers[0];
+    if (!first) return;
+    const range = itemQty > 1 ? first.cupNumber + '–' + (offset + itemQty) : first.cupNumber;
+    $('kdsLiveCupStickerPreview').innerHTML = cupStickerContent(first, 'Ly ' + range + '/' + first.totalCups);
+    printDocument(...itemStickers.map(sticker => {
+      const label = document.createElement('section');
+      label.className = 'cup-sticker-document';
+      label.innerHTML = cupStickerContent(sticker, 'Ly ' + sticker.cupNumber + '/' + sticker.totalCups);
+      return label;
+    }));
   };
 
   window.bumpSingleKdsTicket = function (kdsId) {
@@ -1308,6 +1330,11 @@
   // ============================================================================
   // Z-REPORT SHIFT CLOSING & BLIND CASH DROP (F12) - FIXED HIGH-09: RECORD VARIANCE & RESET SHIFT
   // ============================================================================
+  function countedCash() {
+    return cashDenominations.reduce((sum, denomination) => sum + denomination * (uiState.zReportCounts[denomination] || 0),
+      uiState.zReportOtherCash);
+  }
+
   function renderZReportPanel() {
     const st = window.FnBDB.getState();
     const shift = st.shiftInfo || {};
@@ -1322,13 +1349,9 @@
       return;
     }
 
-    const denoms = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000];
-    let actualCountedTotal = 0;
-
-    denomBody.innerHTML = denoms.map(function (d) {
+    denomBody.innerHTML = cashDenominations.map(function (d) {
       const count = Number(uiState.zReportCounts[d] || 0);
       const lineVal = d * count;
-      actualCountedTotal += lineVal;
       return (
         '<tr>' +
           '<td style="font-weight:700;" class="mono">' + formatVND(d) + '</td>' +
@@ -1344,7 +1367,10 @@
       );
     }).join('');
 
-    const expectedCash = shift.cashInDrawerExpected !== undefined ? shift.cashInDrawerExpected : 2000000;
+    const otherCash = $('zReportOtherCash');
+    if (document.activeElement !== otherCash) otherCash.value = uiState.zReportOtherCash;
+    const actualCountedTotal = countedCash();
+    const expectedCash = shift.cashInDrawerExpected ?? 0;
     const variance = actualCountedTotal - expectedCash;
     const totalShiftSales = (shift.cashSalesToday || 0) + (shift.vietQrSalesToday || 0) + (shift.cardSalesToday || 0) + (shift.eWalletSalesToday || 0);
     const closedCount = (st.closedShiftsArchive || []).length;
@@ -1376,34 +1402,42 @@
 
   window.setZDenomCount = function (denom, val) {
     const parsed = parsePositiveNumberStrict(val, true);
-    if (parsed === null) {
+    if (!Number.isSafeInteger(parsed)) {
       showToast('Số lượng tờ tiền không hợp lệ', 'Vui lòng nhập số nguyên >= 0.', 'warning');
       renderZReportPanel();
       return;
     }
-    uiState.zReportCounts[denom] = Math.floor(parsed);
+    uiState.zReportCounts[denom] = parsed;
     renderZReportPanel();
   };
 
   window.autoFillExactCashCount = function () {
-    const st = window.FnBDB.getState();
-    let rem = (st.shiftInfo && st.shiftInfo.cashInDrawerExpected !== undefined) ? st.shiftInfo.cashInDrawerExpected : 2000000;
-    const denoms = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000];
-    denoms.forEach(function (d) {
-      uiState.zReportCounts[d] = Math.floor(rem / d);
-      rem = rem % d;
+    let remaining = window.FnBDB.getState().shiftInfo?.cashInDrawerExpected ?? 0;
+    if (!Number.isSafeInteger(remaining) || remaining < 0) {
+      showToast('Không thể điền theo quỹ lý thuyết', 'Nhập số tiền thực đếm để đối soát.', 'warning');
+      return;
+    }
+    cashDenominations.forEach(function (denomination) {
+      uiState.zReportCounts[denomination] = Math.floor(remaining / denomination);
+      remaining %= denomination;
     });
+    uiState.zReportOtherCash = remaining;
     renderZReportPanel();
-    showToast('Đã điền nhanh số tờ theo quỹ', 'Tổng tiền mặt kiểm đếm đã khớp 100% với quỹ tiền mặt lý thuyết trong ca.', 'success');
+    showToast('Đã điền theo quỹ lý thuyết', 'Kiểm tra lại theo số tiền thực đếm trước khi chốt ca.', 'info');
   };
 
   window.submitShiftClosingZReport = async function () {
-    const actualCountedTotal = Object.entries(uiState.zReportCounts).reduce((sum, [denom, count]) => sum + Number(denom) * Number(count), 0);
+    const otherCash = $('zReportOtherCash');
+    if (!otherCash.reportValidity()) return;
+    uiState.zReportOtherCash = otherCash.valueAsNumber;
+    const actualCountedTotal = countedCash();
     try {
+      if (!Number.isSafeInteger(actualCountedTotal) || actualCountedTotal > 1000000000) throw new Error('Tổng tiền thực đếm vượt giới hạn hợp lệ.');
       const closedRecord = window.FnBDB.closeShiftZReport(actualCountedTotal);
       if (!closedRecord) throw new Error('Hoàn tất hoặc hủy các đơn đang pha và đang chờ giao trước khi chốt.');
       await window.FnBSQL.flush();
       uiState.zReportCounts = {};
+      uiState.zReportOtherCash = 0;
       showToast('Đã chốt ' + closedRecord.shiftCode, 'Tiền mặt thực đếm ' + formatVND(actualCountedTotal), 'success');
       renderAll();
     } catch (error) { showToast('Chưa chốt ca', error.message, 'warning'); }
@@ -1419,6 +1453,7 @@
         if (!window.FnBDB.openShift(form.elements.opening.valueAsNumber)) throw new Error('Kiểm tra lại quỹ và trạng thái ca.');
         await window.FnBSQL.flush();
         uiState.zReportCounts = {};
+        uiState.zReportOtherCash = 0;
         window.closeModal('dynamicActionModal');
         window.switchStaffTab('pos');
       } catch (error) { form.querySelector('output').textContent = error.message; }
@@ -2280,26 +2315,21 @@
       }).join('');
     }
 
-    // 4D. Synchronize Tax & OPEX Config inputs from DB (Fixes CRIT-08 hardcoded HTML mismatch!)
+    if (uiState.taxConfigDirty) return;
     if (st.taxConfig) {
       const vatSel = $('cfgVatRate');
       if (vatSel && document.activeElement !== vatSel) {
-        vatSel.value = st.taxConfig.taxMethod === 'DIRECT_HKD' ? '4.5' : String(st.taxConfig.defaultBeverageVatPct || 8);
+        vatSel.value = st.taxConfig.taxMethod === 'DIRECT_HKD' ? '4.5' : String(st.taxConfig.defaultBeverageVatPct ?? 8);
       }
       const modeSel = $('cfgTaxInclusive');
       if (modeSel && document.activeElement !== modeSel) {
         modeSel.value = st.taxConfig.vatPriceMode || 'INCLUSIVE';
       }
     }
-    if (st.fixedOpexItems && st.fixedOpexItems.length >= 2) {
-      const rentInp = $('cfgRentMonthly');
-      if (rentInp && document.activeElement !== rentInp) {
-        rentInp.value = String(st.fixedOpexItems[0].monthlyAmount);
-      }
-      const utilInp = $('cfgUtilitiesMonthly');
-      if (utilInp && document.activeElement !== utilInp) {
-        utilInp.value = String(st.fixedOpexItems[1].monthlyAmount);
-      }
+    for (const [inputId, expenseId] of [['cfgRentMonthly', 'OPEX-01'], ['cfgUtilitiesMonthly', 'OPEX-02']]) {
+      const input = $(inputId);
+      const expense = st.fixedOpexItems?.find(item => item.id === expenseId);
+      if (input && expense && document.activeElement !== input) input.value = expense.monthlyAmount;
     }
   }
 
@@ -2340,36 +2370,29 @@
   };
 
   window.saveTaxAndOpexConfig = function () {
-    requireManagerPinOrExecute('PERM_SYS_CONFIG', 'Lưu cấu hình Thuế GTGT & Chi phí cố định OPEX', function () {
-      const st = window.FnBDB.getState();
-      const vatVal = $('cfgVatRate') ? Number($('cfgVatRate').value) : 8;
-      const modeVal = $('cfgTaxInclusive') ? $('cfgTaxInclusive').value : 'INCLUSIVE';
-
-      const rentParsed = parsePositiveNumberStrict($('cfgRentMonthly') ? $('cfgRentMonthly').value : '', true);
-      const utilParsed = parsePositiveNumberStrict($('cfgUtilitiesMonthly') ? $('cfgUtilitiesMonthly').value : '', true);
-
-      if (rentParsed === null || utilParsed === null) {
-        showToast('Giá trị Chi phí cố định không hợp lệ!', 'Không được để trống, nhập chữ hoặc số âm. Hệ thống đã khôi phục dữ liệu đúng từ CSDL.', 'danger');
-        renderAdminView();
-        return;
+    requireManagerPinOrExecute('PERM_SYS_CONFIG', 'Lưu cấu hình Thuế GTGT & Chi phí cố định OPEX', async function () {
+      const form = $('taxAndOpexForm');
+      const controls = $('taxAndOpexFields');
+      if (controls.disabled || !form.reportValidity()) return;
+      const vatRate = Number($('cfgVatRate').value);
+      const rent = $('cfgRentMonthly').valueAsNumber;
+      const utilities = $('cfgUtilitiesMonthly').valueAsNumber;
+      const config = {
+        taxMethod: vatRate === 4.5 ? 'DIRECT_HKD' : 'DEDUCTION',
+        defaultBeverageVatPct: vatRate === 4.5 ? 8 : vatRate,
+        vatPriceMode: $('cfgTaxInclusive').value
+      };
+      controls.disabled = true;
+      try {
+        if (!window.FnBDB.updateTaxConfig(config, { rent, utilities })) throw new Error('Kiểm tra lại số tiền thuê mặt bằng và điện nước.');
+        await window.FnBSQL.flush();
+        uiState.taxConfigDirty = false;
+        showToast('Đã lưu cấu hình thuế và chi phí cố định', 'Mặt bằng ' + formatVND(rent) + ' · Điện nước ' + formatVND(utilities), 'success');
+      } catch (error) {
+        showToast('Chưa lưu được cấu hình', error.message, 'warning');
+      } finally {
+        controls.disabled = false;
       }
-
-      if (st.fixedOpexItems && st.fixedOpexItems.length >= 2) {
-        st.fixedOpexItems[0].monthlyAmount = Math.round(rentParsed);
-        st.fixedOpexItems[1].monthlyAmount = Math.round(utilParsed);
-      }
-
-      window.FnBDB.updateTaxConfig({
-        taxMethod: vatVal === 4.5 ? 'DIRECT_HKD' : 'DEDUCTION',
-        defaultBeverageVatPct: vatVal === 4.5 ? 8 : vatVal,
-        vatPriceMode: modeVal
-      });
-
-      showToast(
-        'Đã lưu Cấu hình Thuế & Chi phí cố định!',
-        'Báo cáo Tài chính P&L và công thức tính thuế trên màn hình POS đã được cập nhật tức thì (Mặt bằng: ' + formatVND(rentParsed) + ', Điện nước: ' + formatVND(utilParsed) + ').',
-        'success'
-      );
     }, 'ADMIN');
   };
 
@@ -2750,6 +2773,32 @@
       }
     });
     $('ledgerFilters').addEventListener('submit', event => event.preventDefault());
+    $('dynamicActionModal').addEventListener('keydown', event => {
+      const modal = event.currentTarget;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!modal.querySelector('#confirmQrPayment:disabled')) window.closeModal(modal.id);
+      } else if (event.key === 'Tab') {
+        const controls = [...modal.querySelectorAll(modalControls)].filter(control => control.getClientRects().length);
+        const edge = event.shiftKey ? controls.at(0) : controls.at(-1);
+        if (document.activeElement !== edge) return;
+        event.preventDefault();
+        (event.shiftKey ? controls.at(-1) : controls.at(0))?.focus();
+      }
+    });
+    $('zReportOtherCash').addEventListener('change', event => {
+      if (!event.currentTarget.reportValidity()) return;
+      uiState.zReportOtherCash = event.currentTarget.valueAsNumber;
+      renderZReportPanel();
+    });
+    const taxForm = $('taxAndOpexForm');
+    taxForm.addEventListener('input', () => { uiState.taxConfigDirty = true; });
+    taxForm.addEventListener('submit', event => {
+      event.preventDefault();
+      window.saveTaxAndOpexConfig();
+    });
+    window.addEventListener('afterprint', clearPrintDocument);
     applyRoleUiSwitch(uiState.activeRole);
     if (uiState.activeRole === 'staff') window.switchStaffTab(uiState.activeStaffTab);
     if (uiState.activeRole === 'manager') activateManagerTabInternal(uiState.activeManagerTab);

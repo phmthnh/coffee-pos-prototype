@@ -1,7 +1,23 @@
 {
   "name": "coffee-pos-prototype",
   "private": true,
-  "engines": { "node": "24.x" },
-  "scripts": { "shared": "node server/start.mjs" },
-  "dependencies": { "@libsql/client": "^0.17.0" }
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "shared": "node server/start.mjs",
+    "test": "node --test tests/api.test.mjs tests/browser.test.mjs tests/load.test.mjs",
+    "test:api": "node --test tests/api.test.mjs",
+    "test:browser": "node --test tests/browser.test.mjs",
+    "test:load": "node --test tests/load.test.mjs",
+    "test:release": "node --test tests/release.test.mjs"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.17.0"
+  },
+  "devDependencies": {
+    "jsqr": "1.4.0",
+    "playwright-core": "1.65.2",
+    "pngjs": "7.0.0"
+  }
 }
