@@ -566,7 +566,7 @@
       if (!connected()) localPaidOrder = order.id;
     }
 
-    function showPayment(summary, method, onConfirm, currentSummary = () => window.FnBDB.getActiveCartSummary()) {
+    function showPayment(summary, method, onConfirm) {
       const display = paymentSnapshot(method, summary);
       const chips = window.FnBDB.pickupChipOptions();
       display.buzzerNumber = chips.includes(Number(summary.cart.buzzerNumber)) ? Number(summary.cart.buzzerNumber) : chips[0];
@@ -583,7 +583,7 @@
       drawPayment($('staffPaymentCard'), display);
       pendingPayment = display;
       if (!connected()) localPaymentSummary = () => {
-        const current = currentSummary();
+        const current = window.FnBDB.getActiveCartSummary();
         return JSON.stringify(current.cart) === signature ? current : null;
       };
       publishPayment(display);
@@ -597,7 +597,7 @@
       $('copyCounterLink').hidden = !connected();
       $('confirmQrPayment').onclick = async event => {
         const button = event.currentTarget;
-        const current = currentSummary();
+        const current = window.FnBDB.getActiveCartSummary();
         if (current.grandTotalPayable !== summary.grandTotalPayable || JSON.stringify(current.cart) !== signature
             || display.expiresAt <= Date.now()) {
           window.closeModal('dynamicActionModal');

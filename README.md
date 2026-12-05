@@ -6,6 +6,7 @@ Prototype bán hàng tại quầy, pha chế, nhận đồ bằng chip rung và 
 
 - Chạy ở máy phát triển với `python -m http.server 8765 --bind 127.0.0.1` rồi mở [bản cục bộ](http://127.0.0.1:8765/). Trang và WebAssembly được phục vụ qua HTTP.
 - **Bán hàng**. Trang mở thẳng vào quầy. Chạm thẻ món để chọn cỡ, đường, đá và topping. Mở **Chip và giờ nhận** để chọn chip cụ thể. **Quay lại sửa đơn** đóng bản xem trước thanh toán và giữ giỏ.
+- **Thanh toán riêng**. Chọn món cho từng đơn theo yêu cầu của khách. Xác nhận thanh toán xong thì giỏ sẵn sàng cho đơn tiếp theo. Dùng **Lưu tạm** nếu cần giữ một đơn đang chờ.
 - **Màn hình khách**. Bấm **Mở màn hình khách** để xem đơn trực tiếp trên một cửa sổ cùng trình duyệt. Khi dùng dữ liệu chung, vào **Công cụ → Sao chép link màn hình khách** để mở trên thiết bị khác. Khách có thể xem ảnh, giới thiệu và giá món. Khi quầy trống và màn hình không có thao tác trong 45 giây, video và ảnh quảng bá tự phát. [Xem thực đơn công khai](https://phmthnh.github.io/coffee-pos-prototype/customer.html).
 - **Khách hàng**. Đăng ký, sửa hồ sơ, tìm bằng tên hoặc số điện thoại và xem lịch sử mua. Thu ngân có thể tạo hồ sơ và gắn vào đơn ngay tại quầy. Trong chế độ dữ liệu chung, từ 5/10/20 đơn đã thanh toán và chưa hoàn tiền, hạng Bạc/Vàng/Kim cương được giảm 2%/5%/10% cho đơn tiếp theo.
 - **Quản lý → Báo cáo**. Lọc giao dịch bán và hoàn tiền theo ngày ghi nhận và kênh hoặc tải CSV. Đơn bán lưu giá vốn và phí tại thời điểm ghi nhận. Mục P&L dự phóng dùng số liệu lịch sử mẫu và các tham số của prototype.

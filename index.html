@@ -193,15 +193,11 @@
                   <div class="smart-cash-row" id="smartCashDenominations"></div>
                 </details>
 
-                <!-- Order Function Actions (Voucher F6, Split F7, Hold F8, Clear) -->
+                <!-- Order Function Actions (Voucher F6, Hold F8, Clear) -->
                 <div class="ticket-quick-actions">
                   <button type="button" class="ticket-util-btn" id="btnVoucherF6" onclick="window.openVoucherModal && window.openVoucherModal()">
                     <span>Giảm giá</span>
                     <span class="kbd-badge">F6</span>
-                  </button>
-                  <button type="button" class="ticket-util-btn" id="btnSplitBillF7" onclick="window.openSplitBillModal && window.openSplitBillModal()">
-                    <span>Tách đơn</span>
-                    <span class="kbd-badge">F7</span>
                   </button>
                   <button type="button" class="ticket-util-btn" id="btnHoldOrderF8" onclick="window.holdCurrentOrder && window.holdCurrentOrder()">
                     <span>Lưu tạm</span>
@@ -779,7 +775,7 @@
     </div>
 
     <!-- ====================================================================
-         MODALS: HOTKEYS (F1-F12), SPLIT BILL (F7), RECEIPT, FEEDBACK
+         MODALS: HOTKEYS, RECEIPT, FEEDBACK
          ==================================================================== -->
 
     <!-- 1. Hotkeys F1-F12 Guide Modal -->
@@ -801,7 +797,6 @@
               <tr><td><span class="kbd-badge">F4</span></td><td>Mở hàng đợi chip rung</td></tr>
               <tr><td><span class="kbd-badge">F5</span></td><td>Mở biểu mẫu nhập báo giá nguyên liệu</td></tr>
               <tr><td><span class="kbd-badge">F6</span></td><td>Áp dụng Mã giảm giá / Voucher khuyến mãi</td></tr>
-              <tr><td><span class="kbd-badge">F7</span></td><td>Mở hộp thoại Tách Bill (Chia theo món hoặc chia đều theo người)</td></tr>
               <tr><td><span class="kbd-badge">F8</span></td><td>Lưu tạm đơn hàng hiện tại (Hold Order) hoặc gọi lại đơn lưu tạm</td></tr>
               <tr><td><span class="kbd-badge">F9</span></td><td>Thanh toán nhanh bằng <strong>Tiền Mặt</strong> &amp; đẩy đơn sang KDS + In hóa đơn</td></tr>
               <tr><td><span class="kbd-badge">F10</span></td><td>Thanh toán qua <strong>VietQR Động / Thẻ</strong> hiển thị lên màn hình CFD</td></tr>
@@ -811,21 +806,6 @@
               <tr><td><strong>Chuột Phải</strong></td><td>Click chuột phải vào món trong giỏ, thẻ món trên Menu hoặc Bàn ăn để mở Context Menu</td></tr>
             </tbody>
           </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- 2. Split Bill Modal (F7) -->
-    <div class="modal-backdrop" id="splitBillModal">
-      <div class="modal-dialog">
-        <div class="modal-header">
-          <h3 class="erp-card-title">✂️ TÁCH HÓA ĐƠN (SPLIT BILL THEO MÓN HOẶC CHIA ĐỀU THEO NGƯỜI - F7)</h3>
-          <button type="button" class="util-btn" onclick="window.closeModal && window.closeModal('splitBillModal')">✕ Đóng</button>
-        </div>
-        <div class="modal-body" id="splitBillModalBody"></div>
-        <div class="modal-footer">
-          <button type="button" class="btn-touch btn-outline" onclick="window.closeModal && window.closeModal('splitBillModal')">Hủy</button>
-          <button type="button" class="btn-touch btn-primary" onclick="window.confirmSplitBillAction && window.confirmSplitBillAction()">✓ Xác Nhận Tách &amp; Thanh Toán Bill Phụ</button>
         </div>
       </div>
     </div>
@@ -922,8 +902,8 @@
   <script src="db-seed.js?v=16"></script>
   <script src="vendor/qrcode.js"></script>
   <script src="counter-view.js?v=16"></script>
-  <script src="operations.js?v=19"></script>
-  <script src="cloud-store.js?v=21"></script>
-  <script src="app.js?v=21"></script>
+  <script src="operations.js?v=22"></script>
+  <script src="cloud-store.js?v=22"></script>
+  <script src="app.js?v=22"></script>
 </body>
 </html>

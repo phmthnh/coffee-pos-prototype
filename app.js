@@ -26,9 +26,6 @@
     ledgerPage: 0,
     selectedCartUid: null,
     editor: null,
-    splitSelectedUids: {},
-    splitMode: 'ITEMS',           // 'ITEMS' | 'EQUAL'
-    splitEqualParts: 2,
     zReportCounts: {},
     zReportOtherCash: 0,
     drawerRequestPending: false,
@@ -609,176 +606,6 @@
 
   window.openMemberLookupModal = () => operations.openMembers();
   window.openVoucherModal = () => operations.openOffers();
-
-  // ============================================================================
-  // SPLIT BILL (F7) - FIXED CRIT-04: EXACT LINE TOTAL + REAL CHECKOUT + EQUAL SPLIT
-  // ============================================================================
-  window.openSplitBillModal = function () {
-    const summary = window.FnBDB.getActiveCartSummary();
-    if (!summary.cart.items.length) {
-      showToast('Giỏ hàng trống', 'Vui lòng thêm món trước khi tách hóa đơn (F7).', 'warning');
-      return;
-    }
-    uiState.splitMode = 'ITEMS';
-    uiState.splitEqualParts = 2;
-    uiState.splitSelectedUids = {};
-    summary.cart.items.forEach(function (ci, i) {
-      if (i === 0) uiState.splitSelectedUids[ci.uid] = true;
-    });
-    renderSplitBillModalContent();
-    window.openModal('splitBillModal');
-  };
-
-  window.setSplitMode = function (mode) {
-    uiState.splitMode = mode === 'EQUAL' ? 'EQUAL' : 'ITEMS';
-    renderSplitBillModalContent();
-  };
-
-  window.setSplitEqualParts = function (delta) {
-    uiState.splitEqualParts = Math.max(2, Math.min(10, (uiState.splitEqualParts || 2) + delta));
-    renderSplitBillModalContent();
-  };
-
-  function renderSplitBillModalContent() {
-    const summary = window.FnBDB.getActiveCartSummary();
-    const body = $('splitBillModalBody');
-    if (!body) return;
-
-    const modeTabs =
-      '<div style="display:flex; gap:8px; margin-bottom:4px;">' +
-        '<button type="button" class="btn-touch ' + (uiState.splitMode === 'ITEMS' ? 'btn-primary' : 'btn-outline') + '" style="flex:1; min-height:38px; font-size:12px;" onclick="window.setSplitMode(\'ITEMS\')">🧾 Tách Theo Món Đã Chọn</button>' +
-        '<button type="button" class="btn-touch ' + (uiState.splitMode === 'EQUAL' ? 'btn-primary' : 'btn-outline') + '" style="flex:1; min-height:38px; font-size:12px;" onclick="window.setSplitMode(\'EQUAL\')">👥 Chia Đều Theo Đầu Người</button>' +
-      '</div>';
-
-    if (uiState.splitMode === 'EQUAL') {
-      const n = uiState.splitEqualParts || 2;
-      const perPerson = Math.floor(summary.grandTotalPayable / n);
-      const remainder = summary.grandTotalPayable % n;
-      const shares = remainder
-        ? (n - remainder) + ' × ' + formatVND(perPerson) + ' · ' + remainder + ' × ' + formatVND(perPerson + 1)
-        : n + ' × ' + formatVND(perPerson);
-      body.innerHTML =
-        '<div style="display:flex; flex-direction:column; gap:12px;">' +
-          modeTabs +
-          '<div style="padding:12px; border-radius:8px; background:var(--bg-surface-2); display:flex; justify-content:space-between; align-items:center;">' +
-            '<span>Tổng bill gốc <strong>' + escapeHtml(summary.cart.orderNumber) + '</strong>:</span>' +
-            '<strong class="mono" style="font-size:16px;">' + formatVND(summary.grandTotalPayable) + '</strong>' +
-          '</div>' +
-          '<div style="display:flex; justify-content:space-between; align-items:center; padding:12px; border-radius:8px; background:var(--bg-surface-3);">' +
-            '<span style="font-weight:700;">Số khách chia đều hóa đơn:</span>' +
-            '<div style="display:flex; align-items:center; gap:10px;">' +
-              '<button type="button" class="qty-touch-btn" onclick="window.setSplitEqualParts(-1)">−</button>' +
-              '<strong class="mono" style="font-size:18px;">' + n + ' người</strong>' +
-              '<button type="button" class="qty-touch-btn" onclick="window.setSplitEqualParts(1)">+</button>' +
-            '</div>' +
-          '</div>' +
-          '<div style="padding:14px; border-radius:8px; background:var(--brand-accent-light); border:1px solid var(--brand-accent); display:flex; justify-content:space-between; align-items:center;">' +
-            '<span style="font-weight:700;">Số tiền mỗi phần</span>' +
-            '<span class="mono" style="font-weight:800; font-size:20px; color:var(--brand-accent);">' + shares + '</span>' +
-          '</div>' +
-          '<div style="font-size:12px; color:var(--text-secondary);">Xác nhận sẽ hoàn tất thanh toán toàn bộ đơn gốc (' + formatVND(summary.grandTotalPayable) + '), in phiếu chia ' + n + ' phần, trừ kho BOM và đẩy xuống KDS!</div>' +
-        '</div>';
-      return;
-    }
-
-    // ITEMS mode: Build temporary summary for selected items using FnBDB.computeCartSummary
-    const selectedItems = summary.cart.items.filter(function (ci) { return Boolean(uiState.splitSelectedUids[ci.uid]); });
-    const subSummary = window.FnBDB.computeCartSummary({
-      channel: summary.cart.channel,
-      customerId: summary.cart.customerId,
-      sharedMember: summary.cart.sharedMember,
-      voucherCode: '',
-      items: selectedItems
-    });
-
-    const rowsHtml = summary.cart.items.map(function (ci) {
-      const checked = Boolean(uiState.splitSelectedUids[ci.uid]);
-      const tops = (ci.toppings || []).map(function (t) { return '+' + t.name; }).join(', ');
-      return (
-        '<label style="display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-radius:8px; background:var(--bg-surface-2); border:1px solid ' + (checked ? 'var(--brand-accent)' : 'var(--border-subtle)') + '; cursor:pointer;">' +
-          '<div style="display:flex; align-items:center; gap:10px;">' +
-            '<input type="checkbox" ' + (checked ? 'checked' : '') + ' onchange="window.toggleSplitItemSelection(\'' + ci.uid + '\')" style="width:18px; height:18px;" />' +
-            '<div>' +
-              '<div style="font-weight:700; font-size:13px;">' + escapeHtml(ci.name) + ' (Size ' + escapeHtml(ci.size) + ') x' + ci.qty + (ci.isComplimentary ? ' [TẶNG 0đ]' : '') + '</div>' +
-              '<div style="font-size:11px; color:var(--text-secondary);">' + ci.sugar + '% Đường • ' + escapeHtml(ci.ice) + (tops ? ' • ' + escapeHtml(tops) : '') + '</div>' +
-            '</div>' +
-          '</div>' +
-          '<span class="mono" style="font-weight:800;">' + formatVND(ci.lineTotal) + '</span>' +
-        '</label>'
-      );
-    }).join('');
-
-    body.innerHTML =
-      '<div style="display:flex; flex-direction:column; gap:12px;">' +
-        modeTabs +
-        '<div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-radius:8px; background:var(--bg-surface-3);">' +
-          '<span>Tổng đơn gốc <strong>' + escapeHtml(summary.cart.orderNumber) + '</strong>: <strong class="mono">' + formatVND(summary.grandTotalPayable) + '</strong></span>' +
-          '<span class="status-pill info">Đã chọn ' + selectedItems.length + '/' + summary.cart.items.length + ' dòng</span>' +
-        '</div>' +
-        '<div style="font-size:12px; font-weight:700; color:var(--text-secondary);">Chọn các món muốn tách sang Hóa đơn phụ để thanh toán trước:</div>' +
-        '<div style="display:flex; flex-direction:column; gap:8px;">' + rowsHtml + '</div>' +
-        '<div style="padding:12px; border-radius:8px; background:var(--brand-accent-light); border:1px solid var(--brand-accent); display:flex; justify-content:space-between; align-items:center;">' +
-          '<div>' +
-            '<div style="font-weight:700;">TỔNG TIỀN BILL TÁCH PHỤ (ĐÃ GỒM TOPPING &amp; ƯU ĐÃI):</div>' +
-            '<div style="font-size:11px; color:var(--text-secondary);">Tạm tính: ' + formatVND(subSummary.subtotal) + ' | Giảm thành viên: -' + formatVND(subSummary.totalDiscount) + ' | Giá vốn BOM: ' + formatVND(subSummary.totalMarketCogs) + '</div>' +
-          '</div>' +
-          '<span class="mono" style="font-weight:800; font-size:18px; color:var(--brand-accent);">' + formatVND(subSummary.grandTotalPayable) + '</span>' +
-        '</div>' +
-      '</div>';
-  }
-
-  window.toggleSplitItemSelection = function (uid) {
-    uiState.splitSelectedUids[uid] = !uiState.splitSelectedUids[uid];
-    renderSplitBillModalContent();
-  };
-
-  window.confirmSplitBillAction = async function () {
-    const st = window.FnBDB.getState();
-
-    if (uiState.splitMode === 'EQUAL') {
-      window.closeModal('splitBillModal');
-      const summary = window.FnBDB.getActiveCartSummary();
-      window.processPayment('CASH', summary.grandTotalPayable, 0);
-      return;
-    }
-
-    const selectedUids = Object.keys(uiState.splitSelectedUids).filter(function (k) { return uiState.splitSelectedUids[k]; });
-    if (!selectedUids.length) {
-      showToast('Chưa chọn món cần tách', 'Vui lòng tích chọn ít nhất 1 món để tách bill.', 'warning');
-      return;
-    }
-    if (selectedUids.length === st.activeCart.items.length) {
-      window.closeModal('splitBillModal');
-      window.processPayment('CASH');
-      return;
-    }
-
-    const currentSplit = () => {
-      const cart = window.FnBDB.getState().activeCart;
-      return window.FnBDB.computeCartSummary({ ...cart, voucherCode: '', manualDiscount: 0,
-        items: cart.items.filter(item => selectedUids.includes(item.uid)) });
-    };
-    const splitSummary = currentSplit();
-    window.closeModal('splitBillModal');
-    operations.showPayment(splitSummary, 'CASH', async (buzzerNumber, paymentReference) => {
-      try {
-        let completed;
-        if (window.CafeCloud.isActive()) {
-          completed = await window.CafeCloud.splitCheckout(selectedUids, splitSummary.grandTotalPayable, buzzerNumber, paymentReference);
-        } else {
-          completed = window.FnBDB.checkoutCustomOrder(splitSummary.cart, { paymentMethod: 'CASH', source: 'Thu ngân', buzzerNumber, paymentReference });
-          if (completed) window.FnBDB.setCartMeta({ items: st.activeCart.items.filter(item => !selectedUids.includes(item.uid)), buzzerNumber: null });
-        }
-        if (!await confirmStoredOrder(completed)) return null;
-        operations.showLocalPaidOrder(completed);
-        showReceiptPreviewModal(completed, completed.total, 0);
-        return completed;
-      } catch (error) {
-        showToast('Chưa thể tách đơn', error.message, 'warning');
-        return null;
-      }
-    }, currentSplit);
-  };
 
   // ============================================================================
   // HOLD / PARK ORDER (F8) - FIXED CRIT-05: NON-DESTRUCTIVE + SELECTABLE MODAL
@@ -2114,7 +1941,6 @@
           });
         }
       },
-      { label: '✂️ Tách món này sang Hóa đơn phụ', hotkey: 'F7', action: function () { window.openSplitBillModal(); } },
       { label: '🗑️ Xóa / Hủy món khỏi giỏ', hotkey: 'Del', danger: true, action: function () { window.requestRemoveCartItem(uid); } }
     ]);
   };
@@ -2192,11 +2018,6 @@
       if (ev.key === 'F6') {
         ev.preventDefault();
         window.openVoucherModal();
-        return;
-      }
-      if (ev.key === 'F7') {
-        ev.preventDefault();
-        window.openSplitBillModal();
         return;
       }
       if (ev.key === 'F8') {

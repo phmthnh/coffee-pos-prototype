@@ -2,6 +2,43 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addItem, browserFixture, tab } from './browser-fixture.mjs';
 
+test('Phát hành: thanh toán lần lượt hai đơn riêng tại quầy', async t => {
+  const { account, state, visit } = await browserFixture(t);
+  const { token } = await account('CASHIER');
+  const { page, errors } = await visit('/', { token });
+  await page.locator('.product-select').first().waitFor();
+  assert.equal(await page.locator('#btnSplitBillF7, #splitBillModal').count(), 0);
+  assert.equal(await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key:'F7', cancelable:true }))), true);
+  assert.equal(await page.locator('#hotkeyModal').getByText(/Tách Bill|F7/).count(), 0);
+
+  for (const product of ['MN-01', 'MN-02']) {
+    await addItem(page, { product });
+    if (product === 'MN-01') {
+      await page.locator('#posCartItemsList').getByRole('button', { name:'Thao tác món' }).click();
+      const menu = page.locator('#customContextMenu.open');
+      await menu.getByRole('button', { name:/Xóa \/ Hủy món/ }).waitFor();
+      assert.equal(await menu.getByText(/Tách món/).count(), 0);
+      await page.keyboard.press('Escape');
+    }
+    await page.locator('#btnPayCashF9').click();
+    await page.locator('#confirmQrPayment').click();
+    await page.locator('#receiptModal.open .util-btn').click();
+    await page.locator('#posCartItemsList').getByText('Chưa có món').waitFor();
+  }
+
+  const { completedOrders, kdsTickets } = await state(token);
+  const orders = completedOrders.filter(order => order.isSessionOrder);
+  assert.equal(orders.length, 2);
+  assert.notEqual(orders[0].orderNumber, orders[1].orderNumber);
+  assert.deepEqual(orders.map(order => order.items.map(item => item.itemId)), [['MN-02'], ['MN-01']]);
+  await tab(page, 'staff', 'history');
+  for (const order of orders) {
+    await page.locator('#historyOrders tr', { hasText:order.orderNumber }).waitFor();
+    assert.ok(kdsTickets.some(ticket => ticket.orderId === order.id));
+  }
+  assert.deepEqual(errors, []);
+});
+
 test('Phát hành: lưu yêu cầu mở két từ POS vào nhật ký máy chủ', async t => {
   const { account, admin, state, visit } = await browserFixture(t);
   const { token } = await account('CASHIER');

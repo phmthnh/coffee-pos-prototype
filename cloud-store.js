@@ -290,19 +290,12 @@
     setInterval(poll, 2500);
   }
 
-  async function splitCheckout(selected, expectedTotal, buzzerNumber, paymentReference) {
-    const id=crypto.randomUUID();
-    enqueue('splitCheckout',[selected,{paymentMethod:'CASH',expectedTotal,buzzerNumber,paymentReference}],id);
-    await flush();
-    return window.FnBDB.getState().completedOrders.find(order=>order.id==='ORD-'+id);
-  }
-
   function isolateGuestWindow(screen) {
     screen.opener = null;
     screen.sessionStorage.removeItem(sessionKey);
   }
 
-  window.CafeCloud = { bind, isolateGuestWindow, viewAllowed, tabAllowed, flush, splitCheckout,
+  window.CafeCloud = { bind, isolateGuestWindow, viewAllowed, tabAllowed, flush,
     isActive:()=>working, actor:()=>actor, token:()=>token, endpoint,
     request };
 })(window);
