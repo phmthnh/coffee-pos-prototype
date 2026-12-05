@@ -329,9 +329,6 @@
     showCounter(reply.paired ? reply.display : null, reply.paired
       ? 'Đơn sẽ hiển thị khi thu ngân chọn món.' : 'Màn hình chưa ghép. ' + unpairedMessage, reply.paired);
     if (dialog.open && openingPayment) dialog.close();
-    if (openingPayment && matchMedia('(max-width: 680px)').matches) {
-      $('customerBasket').scrollIntoView({ block:'start', behavior:'smooth' });
-    }
   }
 
   async function refreshDisplay() {

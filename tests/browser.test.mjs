@@ -368,6 +368,20 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   await pos.waitForFunction(() => FnBDB.getActiveCartSummary().grandTotalPayable === 30050);
   await pos.locator('#btnPayQrF10').click();
   await pos.locator('#staffPaymentCard').getByText(paymentAccount.account, { exact:true }).waitFor();
+  await guest.setViewportSize({ width: 800, height: 600 });
+  const paymentDialog = guest.locator('#customerPaymentDialog');
+  await paymentDialog.waitFor({ state:'visible' });
+  assert.equal(await paymentDialog.evaluate(el => el.open), true);
+  const dialogBox = await guest.locator('.customer-payment-dialog-card').boundingBox();
+  const paymentBox = await guest.locator('#cfdPaymentCard canvas').boundingBox();
+  assert.ok(dialogBox.x >= 0 && dialogBox.y >= 0 && dialogBox.x + dialogBox.width <= 800 && dialogBox.y + dialogBox.height <= 600);
+  assert.ok(paymentBox.width >= 270 && paymentBox.width <= 320);
+  assert.ok(await guest.locator('.customer-payment-dialog .payment-amount strong').evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 48));
+  await guest.setViewportSize({ width: 420, height: 780 });
+  const mobileDialogBox = await guest.locator('.customer-payment-dialog-card').boundingBox();
+  const mobilePaymentBox = await guest.locator('#cfdPaymentCard canvas').boundingBox();
+  assert.ok(mobileDialogBox.x >= 0 && mobileDialogBox.y >= 0 && mobileDialogBox.x + mobileDialogBox.width <= 420 && mobileDialogBox.y + mobileDialogBox.height <= 780);
+  assert.ok(mobilePaymentBox.width >= 300 && mobilePaymentBox.width <= 320);
   const canvas = guest.locator('#cfdPaymentCard canvas');
   const image = PNG.sync.read(await canvas.screenshot());
   const qr = jsQR(new Uint8ClampedArray(image.data), image.width, image.height)?.data;
@@ -376,6 +390,7 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   assert.equal((await total.textContent()).trim(), '30.050đ');
   await pos.locator('#cancelQrPayment').click();
   await canvas.waitFor({ state: 'hidden' });
+  await paymentDialog.waitFor({ state:'hidden' });
   await basket.getByText(line).waitFor();
   assert.equal((await state(token)).activeCart.items.length, 1);
   assert.equal(await pos.locator('#receiptModal.open').count(), 0);

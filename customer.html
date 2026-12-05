@@ -7,10 +7,10 @@
   <title>Thực đơn · Quầy Cà Phê</title>
   <link rel="stylesheet" href="styles.css?v=16">
   <link rel="stylesheet" href="workspace.css?v=5">
-  <link rel="stylesheet" href="operations.css?v=17">
+  <link rel="stylesheet" href="operations.css?v=18">
   <script defer src="vendor/qrcode.js"></script>
-  <script defer src="counter-view.js?v=16"></script>
-  <script defer src="customer-screen.js?v=19"></script>
+  <script defer src="counter-view.js?v=17"></script>
+  <script defer src="customer-screen.js?v=20"></script>
 </head>
 <body class="customer-screen">
   <main class="customer-page customer-menu-page" id="customerMenuPage">
@@ -47,7 +47,6 @@
         <div class="customer-order-scroll" id="customerLiveOrder" hidden>
           <div class="customer-order-columns"><span>Món</span><span>SL</span><span>Thành tiền</span></div>
           <div id="customerOrderItems"></div>
-          <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
         </div>
         <footer class="customer-price-footer" id="customerLivePrice" hidden>
           <dl id="customerPriceBreakdown"></dl>
@@ -55,6 +54,16 @@
         </footer>
       </aside>
     </div>
+    <dialog class="customer-payment-dialog" id="customerPaymentDialog" aria-labelledby="customerPaymentTitle" tabindex="-1">
+      <div class="customer-payment-dialog-card">
+        <header class="customer-payment-dialog-heading">
+          <p>Thông tin dành cho khách hàng</p>
+          <h2 id="customerPaymentTitle">Thanh toán đơn hàng</h2>
+          <span>Vui lòng kiểm tra số tiền và thông tin bên dưới.</span>
+        </header>
+        <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
+      </div>
+    </dialog>
   </main>
   <dialog class="customer-product-dialog" id="customerProduct" aria-labelledby="customerProductTitle">
     <form method="dialog" class="customer-product-top">

@@ -58,6 +58,7 @@
 
   function drawPayment(container, display, showAmount = true) {
     const qr = display.method === 'VIETQR' && display.phase === 'PENDING';
+    container.dataset.qr = String(qr);
     const bank = qr && /^\d{6}$/.test(display.bank || '') && /^\d{4,19}$/.test(display.account || '') && display.owner;
     const phase = display.phase === 'PAID' ? 'Đã ghi nhận' : display.method === 'CASH' ? 'Chờ thu tiền mặt' : bank ? 'Chờ chuyển khoản' : 'Mã minh họa · Không chuyển tiền';
     container.innerHTML = `<div class="payment-amount"><span>${display.method === 'CASH' ? 'Tiền mặt' : 'VietQR'} · ${escapeHtml(display.orderNumber)}</span>
@@ -76,6 +77,8 @@
   }
 
   function createOrderRenderer(itemModifiers) {
+    const paymentDialog = $('customerPaymentDialog');
+    paymentDialog.addEventListener('cancel', event => event.preventDefault());
     return function renderCustomerOrder(display, message = '') {
       const panel = $('customerBasket');
       const marker = JSON.stringify([display, message]);
@@ -95,7 +98,9 @@
       const payment = $('cfdPaymentCard');
       payment.hidden = !['PENDING', 'PAID'].includes(display?.phase);
       if (payment.hidden) payment.replaceChildren();
-      else drawPayment(payment, display, false);
+      else drawPayment(payment, display, true);
+      if (display?.phase === 'PENDING' && !paymentDialog.open) paymentDialog.showModal();
+      else if (display?.phase !== 'PENDING' && paymentDialog.open) paymentDialog.close();
 
       const { subtotal = display?.total || 0, promotionDiscount = 0, promoCode, memberDiscount = 0,
         otherDiscount = 0, taxAmount = 0, taxIncluded, total = display?.total || 0 } = display?.pricing || {};
