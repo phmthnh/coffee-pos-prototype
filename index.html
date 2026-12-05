@@ -13,7 +13,7 @@
       location.replace(customer.href);
     }
   </script>
-  <link rel="stylesheet" href="styles.css?v=16" />
+  <link rel="stylesheet" href="styles.css?v=17" />
   <link rel="stylesheet" href="workspace.css?v=5" />
   <link rel="stylesheet" href="operations.css?v=16" />
   <link rel="stylesheet" href="touch-pos.css?v=20" />
@@ -54,6 +54,12 @@
       <div class="top-utilities">
         <button type="button" class="util-btn" id="btnMultiWindowSync" onclick="window.openDualWindow()">
           <span>Mở màn hình khách</span>
+        </button>
+        <button type="button" class="util-btn notification-center-trigger" id="notificationCenterToggle"
+          aria-haspopup="dialog" aria-controls="notificationCenterDialog" aria-expanded="false" title="Mở trung tâm thông báo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
+          <span class="notification-center-label">Thông báo</span>
+          <span class="notification-unread-badge" id="notificationUnreadBadge" hidden></span>
         </button>
         <details class="utility-menu" id="workstationUtilities">
           <summary class="util-btn">Công cụ</summary>
@@ -884,10 +890,36 @@
         </div>
       </div>
     </dialog>
+    <dialog class="notification-center-dialog" id="notificationCenterDialog" aria-labelledby="notificationCenterTitle">
+      <section class="notification-center-panel">
+        <header class="notification-center-header">
+          <div>
+            <p class="notification-center-eyebrow">CẬP NHẬT TẠI QUẦY</p>
+            <h2 id="notificationCenterTitle">Trung tâm thông báo</h2>
+            <p id="notificationCenterSummary" role="status"></p>
+          </div>
+          <div class="notification-center-actions">
+            <button type="button" class="btn-touch btn-outline" id="notificationMarkAllRead" hidden>Đánh dấu đã đọc</button>
+            <button type="button" class="btn-touch btn-outline notification-close" id="notificationCenterClose" aria-label="Đóng trung tâm thông báo">Đóng</button>
+          </div>
+        </header>
+        <nav class="notification-category-tabs" id="notificationCategoryTabs" aria-label="Phân loại thông báo">
+          <button type="button" data-notification-filter="all" aria-pressed="true">Tất cả<span class="notification-filter-count" hidden></span></button>
+          <button type="button" data-notification-filter="orders" aria-pressed="false">Đơn hàng<span class="notification-filter-count" hidden></span></button>
+          <button type="button" data-notification-filter="inventory" aria-pressed="false">Kho &amp; hàng hóa<span class="notification-filter-count" hidden></span></button>
+          <button type="button" data-notification-filter="customers" aria-pressed="false">Khách hàng<span class="notification-filter-count" hidden></span></button>
+          <button type="button" data-notification-filter="system" aria-pressed="false">Hệ thống<span class="notification-filter-count" hidden></span></button>
+        </nav>
+        <div class="notification-list-heading">
+          <strong id="notificationFilterHeading">Tất cả thông báo</strong>
+          <span>Mới nhất trước</span>
+        </div>
+        <section class="notification-center-list" id="notificationCenterList" role="list" aria-live="polite"></section>
+      </section>
+    </dialog>
     <div id="startupStatus" class="startup-status" role="status">Đang mở cơ sở dữ liệu…</div>
 
-    <!-- Toast Notifications Stack -->
-    <div class="toast-container" id="toastContainer"></div>
+    <div class="toast-container" id="toastContainer" aria-live="polite" aria-relevant="additions"></div>
 
   </div>
 
@@ -900,6 +932,6 @@
   <script src="counter-view.js?v=16"></script>
   <script src="operations.js?v=23"></script>
   <script src="cloud-store.js?v=22"></script>
-  <script src="app.js?v=22"></script>
+  <script src="app.js?v=23"></script>
 </body>
 </html>

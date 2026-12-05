@@ -15,6 +15,18 @@
   let dynamicModalTrigger;
   const cashDenominations = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000];
   const modalControls = 'button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href]';
+  const notificationStorageKey = 'cafe-notification-center-v1';
+  const notificationCategories = {
+    orders: { label:'Đơn hàng', short:'ĐH' },
+    inventory: { label:'Kho & hàng hóa', short:'KHO' },
+    customers: { label:'Khách hàng', short:'KH' },
+    system: { label:'Hệ thống', short:'HT' }
+  };
+  const notificationTypeLabels = { success:'Hoàn tất', warning:'Cần chú ý', danger:'Lỗi', info:'Cập nhật' };
+  let notificationItems = loadNotificationItems();
+  let selectedNotificationFilter = 'all';
+  let notificationCenterTrigger = null;
+  let notificationCenterInitialized = false;
   const uiState = {
     activeRole: 'staff',
     activeStaffTab: 'pos',
@@ -82,39 +94,242 @@
     return num;
   }
 
-  function showToast(title, message, type) {
+  function loadNotificationItems() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(notificationStorageKey) || '[]');
+      if (!Array.isArray(stored)) return [];
+      return stored.filter(item => item && typeof item.id === 'string' && typeof item.title === 'string')
+        .slice(0, 80).map(item => ({
+          id: item.id.slice(0, 80), title: item.title.slice(0, 180), message: String(item.message || '').slice(0, 600),
+          type: Object.hasOwn(notificationTypeLabels, item.type) ? item.type : 'info',
+          category: Object.hasOwn(notificationCategories, item.category) ? item.category : 'system',
+          createdAt: Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
+          readAt: Number.isFinite(item.readAt) ? item.readAt : null
+        }));
+    } catch { return []; }
+  }
+
+  function saveNotificationItems() {
+    try { localStorage.setItem(notificationStorageKey, JSON.stringify(notificationItems.slice(0, 80))); }
+    catch { /* Notifications remain available for this page session if storage is disabled. */ }
+  }
+
+  function inferNotificationCategory(title, message) {
+    const text = searchText([title, message].join(' '));
+    if (/(thanh vien|khach hang|ho so khach|uu dai|vip\b)/.test(text)) return 'customers';
+    if (/(ton kho|nguyen lieu|nhap kho|phieu nhap|kiem ke|gia von|bao gia|nha cung cap|dinh luong|xuat huy|het hang|po\b)/.test(text)) return 'inventory';
+    if (/(don\b|don luu tam|gio hang|thanh toan|hoa don|pha che|kds|van chuyen|ban giao|nhan do|chip|ket ca|mo ket|tien mat)/.test(text)) return 'orders';
+    return 'system';
+  }
+
+  function notificationTime(timestamp) {
+    const elapsed = Math.max(0, Date.now() - timestamp);
+    if (elapsed < 60_000) return 'Vừa xong';
+    if (elapsed < 3_600_000) return Math.floor(elapsed / 60_000) + ' phút trước';
+    if (elapsed < 86_400_000) return Math.floor(elapsed / 3_600_000) + ' giờ trước';
+    return new Date(timestamp).toLocaleString('vi-VN', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+  }
+
+  function notificationElement(item) {
+    const card = document.createElement('article');
+    card.className = 'notification-entry' + (item.readAt ? '' : ' is-unread');
+    card.setAttribute('role', 'listitem');
+
+    const marker = document.createElement('span');
+    marker.className = 'notification-entry-icon ' + item.type;
+    marker.setAttribute('aria-hidden', 'true');
+    marker.textContent = notificationCategories[item.category].short;
+
+    const content = document.createElement('div');
+    content.className = 'notification-entry-content';
+    const meta = document.createElement('div');
+    meta.className = 'notification-entry-meta';
+    const category = document.createElement('span');
+    category.className = 'notification-category-label';
+    category.textContent = notificationCategories[item.category].label;
+    const type = document.createElement('span');
+    type.className = 'notification-type-label ' + item.type;
+    type.textContent = notificationTypeLabels[item.type];
+    const time = document.createElement('time');
+    time.dateTime = new Date(item.createdAt).toISOString();
+    time.textContent = notificationTime(item.createdAt);
+    meta.append(category, type, time);
+
+    const title = document.createElement('h3');
+    title.textContent = item.title;
+    content.append(meta, title);
+    if (item.message) {
+      const message = document.createElement('p');
+      message.textContent = item.message;
+      content.append(message);
+    }
+
+    const readButton = document.createElement('button');
+    readButton.type = 'button';
+    readButton.className = 'notification-read-button';
+    readButton.dataset.notificationRead = item.id;
+    readButton.setAttribute('aria-label', item.readAt ? 'Đánh dấu chưa đọc: ' + item.title : 'Đánh dấu đã đọc: ' + item.title);
+    readButton.textContent = item.readAt ? 'Đã đọc' : 'Đánh dấu đã đọc';
+    card.append(marker, content, readButton);
+    return card;
+  }
+
+  function renderNotificationCenter() {
+    const unread = notificationItems.filter(item => !item.readAt).length;
+    const badge = $('notificationUnreadBadge');
+    const toggle = $('notificationCenterToggle');
+    const list = $('notificationCenterList');
+    if (!badge || !toggle || !list) return;
+
+    badge.hidden = unread === 0;
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+    toggle.dataset.hasUnread = String(unread > 0);
+    toggle.setAttribute('aria-label', unread ? 'Mở trung tâm thông báo, ' + unread + ' chưa đọc' : 'Mở trung tâm thông báo');
+    $('notificationCenterSummary').textContent = notificationItems.length + ' thông báo · ' + unread + ' chưa đọc';
+    $('notificationMarkAllRead').hidden = unread === 0;
+
+    const filterLabels = { all:'Tất cả thông báo', ...Object.fromEntries(Object.entries(notificationCategories).map(([id, item]) => [id, item.label])) };
+    $('notificationFilterHeading').textContent = filterLabels[selectedNotificationFilter] || filterLabels.all;
+    document.querySelectorAll('[data-notification-filter]').forEach(button => {
+      const category = button.dataset.notificationFilter;
+      const count = category === 'all' ? unread : notificationItems.filter(item => item.category === category && !item.readAt).length;
+      button.setAttribute('aria-pressed', String(category === selectedNotificationFilter));
+      const counter = button.querySelector('.notification-filter-count');
+      counter.hidden = count === 0;
+      counter.textContent = count > 99 ? '99+' : String(count);
+    });
+
+    const filtered = notificationItems.filter(item => selectedNotificationFilter === 'all' || item.category === selectedNotificationFilter);
+    list.replaceChildren();
+    if (!filtered.length) {
+      const empty = document.createElement('p');
+      empty.className = 'notification-empty-state';
+      empty.textContent = selectedNotificationFilter === 'all' ? 'Chưa có thông báo nào.' : 'Chưa có thông báo trong mục này.';
+      list.append(empty);
+      return;
+    }
+    filtered.forEach(item => list.append(notificationElement(item)));
+  }
+
+  function openNotificationCenter(trigger) {
+    const dialog = $('notificationCenterDialog');
+    if (!dialog) return;
+    notificationCenterTrigger = trigger?.isConnected ? trigger : $('notificationCenterToggle');
+    if (!dialog.open) dialog.showModal();
+    $('notificationCenterToggle').setAttribute('aria-expanded', 'true');
+    renderNotificationCenter();
+    $('notificationCenterClose').focus({ preventScroll:true });
+  }
+
+  function initNotificationCenter() {
+    if (notificationCenterInitialized) return;
+    const toggle = $('notificationCenterToggle');
+    const dialog = $('notificationCenterDialog');
+    const list = $('notificationCenterList');
+    if (!toggle || !dialog || !list) return;
+    notificationCenterInitialized = true;
+
+    toggle.addEventListener('click', () => openNotificationCenter(toggle));
+    $('notificationCenterClose').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', () => {
+      toggle.setAttribute('aria-expanded', 'false');
+      const restore = notificationCenterTrigger?.isConnected ? notificationCenterTrigger : toggle;
+      restore.focus({ preventScroll:true });
+    });
+    $('notificationCategoryTabs').addEventListener('click', event => {
+      const button = event.target.closest('[data-notification-filter]');
+      if (!button) return;
+      selectedNotificationFilter = button.dataset.notificationFilter;
+      renderNotificationCenter();
+    });
+    $('notificationMarkAllRead').addEventListener('click', () => {
+      const readAt = Date.now();
+      notificationItems = notificationItems.map(item => ({ ...item, readAt:item.readAt || readAt }));
+      saveNotificationItems();
+      renderNotificationCenter();
+    });
+    list.addEventListener('click', event => {
+      const button = event.target.closest('[data-notification-read]');
+      if (!button) return;
+      notificationItems = notificationItems.map(item => item.id === button.dataset.notificationRead
+        ? { ...item, readAt:item.readAt ? null : Date.now() } : item);
+      saveNotificationItems();
+      renderNotificationCenter();
+    });
+    window.addEventListener('storage', event => {
+      if (event.key !== notificationStorageKey) return;
+      notificationItems = loadNotificationItems();
+      renderNotificationCenter();
+    });
+    renderNotificationCenter();
+  }
+
+  function showToast(title, message, type, category) {
+    const normalizedType = Object.hasOwn(notificationTypeLabels, type) ? type : 'info';
+    const item = {
+      id: window.crypto?.randomUUID?.() || 'notice-' + Date.now() + '-' + Math.random().toString(16).slice(2),
+      title: String(title || 'Thông báo').slice(0, 180), message: String(message || '').slice(0, 600),
+      type: normalizedType, category: Object.hasOwn(notificationCategories, category) ? category : inferNotificationCategory(title, message),
+      createdAt: Date.now(), readAt: null
+    };
+    notificationItems = [item, ...notificationItems].slice(0, 80);
+    saveNotificationItems();
+    renderNotificationCenter();
+
     const container = $('toastContainer');
     if (!container) return;
+    const toast = document.createElement('article');
+    toast.className = 'toast-item ' + normalizedType;
+    toast.setAttribute('role', normalizedType === 'danger' ? 'alert' : 'status');
 
-    const toast = document.createElement('div');
-    toast.className = 'toast-item ' + (type || 'info');
-    const iconMap = {
-      success: '✅',
-      warning: '⚠️',
-      danger: '🚨',
-      info: '💡'
+    const icon = document.createElement('span');
+    icon.className = 'toast-status-icon ' + normalizedType;
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = notificationCategories[item.category].short;
+    const content = document.createElement('div');
+    content.className = 'toast-content';
+    const categoryLabel = document.createElement('span');
+    categoryLabel.className = 'toast-category-label';
+    categoryLabel.textContent = notificationCategories[item.category].label;
+    const heading = document.createElement('strong');
+    heading.className = 'toast-title';
+    heading.textContent = item.title;
+    content.append(categoryLabel, heading);
+    if (item.message) {
+      const body = document.createElement('p');
+      body.className = 'toast-message';
+      body.textContent = item.message;
+      content.append(body);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'toast-actions';
+    const openButton = document.createElement('button');
+    openButton.type = 'button';
+    openButton.className = 'toast-open-center';
+    openButton.textContent = 'Mở trung tâm';
+    openButton.addEventListener('click', () => openNotificationCenter(openButton));
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'toast-dismiss';
+    dismiss.setAttribute('aria-label', 'Ẩn thông báo này');
+    dismiss.textContent = '×';
+    actions.append(openButton, dismiss);
+    toast.append(icon, content, actions);
+    container.append(toast);
+
+    let timeout;
+    const remove = () => {
+      clearTimeout(timeout);
+      toast.classList.add('is-leaving');
+      setTimeout(() => toast.remove(), 220);
     };
-    const ic = iconMap[type] || '💡';
-
-    toast.innerHTML =
-      '<div style="display:flex; align-items:flex-start; gap:10px;">' +
-        '<span style="font-size:18px; line-height:1.2;">' + ic + '</span>' +
-        '<div style="flex:1;">' +
-          '<div style="font-weight:800; font-size:13px; margin-bottom:2px;">' + escapeHtml(title) + '</div>' +
-          '<div style="font-size:12px; opacity:0.92; line-height:1.4;">' + escapeHtml(message) + '</div>' +
-        '</div>' +
-      '</div>';
-
-    container.appendChild(toast);
-    setTimeout(function () {
-      toast.style.opacity = '0';
-      toast.style.transform = 'translateX(30px)';
-      toast.style.transition = 'all 0.25s ease';
-      setTimeout(function () {
-        if (toast.parentNode) toast.parentNode.removeChild(toast);
-      }, 260);
-    }, 3600);
+    dismiss.addEventListener('click', remove);
+    timeout = setTimeout(remove, 6500);
   }
+
+  initNotificationCenter();
 
   function openDynamicModal(title, bodyHtml, footerHtml) {
     const modal = $('dynamicActionModal');

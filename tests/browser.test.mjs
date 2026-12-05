@@ -5,6 +5,45 @@ import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import { addItem, browserFixture, tab } from './browser-fixture.mjs';
 
+test('UI: trung tâm thông báo lưu mục chưa đọc, lọc theo nhóm và mở lại được', async t => {
+  const { visit } = await browserFixture(t);
+  const { page, errors } = await visit('/', { width:420, height:780 });
+  const toggle = page.locator('#notificationCenterToggle');
+  const badge = page.locator('#notificationUnreadBadge');
+  const dialog = page.locator('#notificationCenterDialog');
+  const list = page.locator('#notificationCenterList');
+  await page.locator('.product-select').first().waitFor();
+  assert.equal(await badge.isVisible(), false);
+
+  await page.locator('#btnParkedOrders').click();
+  await page.locator('#toastContainer .toast-item').getByText('Không có đơn lưu tạm', { exact:true }).waitFor();
+  await badge.waitFor({ state:'visible' });
+  assert.equal((await badge.textContent()).trim(), '1');
+
+  await toggle.click();
+  await dialog.waitFor({ state:'visible' });
+  const panel = await page.locator('.notification-center-panel').boundingBox();
+  assert.ok(panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= 420 && panel.y + panel.height <= 780);
+  const orderNotice = list.locator('.notification-entry', { hasText:'Không có đơn lưu tạm' });
+  await orderNotice.waitFor();
+  await page.locator('[data-notification-filter="inventory"]').click();
+  await list.getByText('Chưa có thông báo trong mục này.', { exact:true }).waitFor();
+  await page.locator('[data-notification-filter="orders"]').click();
+  await orderNotice.getByRole('button', { name:/Đánh dấu đã đọc/ }).click();
+  await badge.waitFor({ state:'hidden' });
+  await page.locator('#notificationCenterClose').click();
+  await dialog.waitFor({ state:'hidden' });
+  await toggle.click();
+  await orderNotice.waitFor();
+  await page.locator('#notificationCenterClose').click();
+
+  await page.reload({ waitUntil:'domcontentloaded' });
+  await page.locator('.product-select').first().waitFor();
+  await toggle.click();
+  await list.getByText('Không có đơn lưu tạm', { exact:true }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test('UI: hai phiên lưu hai trường cửa hàng độc lập', async t => {
   const { admin, op, state, visit } = await browserFixture(t);
   await op(admin, 'saveStoreSettings', [{ storeName:'QA', branchName:'QA', bankBin:'970436',
@@ -228,7 +267,7 @@ test('UI: tìm realtime, ghi chú, lưu tạm và giữ giỏ khi mất kết n�
     await page.locator('#connectionBadge').getByText('Mất kết nối', { exact: true }).waitFor();
     await page.locator('#btnPayCashF9').click();
     await page.locator('#confirmQrPayment').click();
-    await page.getByText('Đơn vẫn ở giỏ. Chờ kết nối trước khi ghi nhận thanh toán.', { exact: true }).waitFor();
+    await page.locator('#toastContainer').getByText('Đơn vẫn ở giỏ. Chờ kết nối trước khi ghi nhận thanh toán.', { exact: true }).waitFor();
     assert.equal(await page.locator('#receiptModal.open').count(), 0);
     await page.locator('#cancelQrPayment').click();
     await items.getByText(/QA ít đá/).waitFor();
