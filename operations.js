@@ -2,8 +2,7 @@
   'use strict';
 
   const $ = id => document.getElementById(id);
-  const settingsDefaults = { storeName: 'Quầy Cà Phê', branchName: 'CN01 · Nguyễn Huệ', bankBin: '', bankAccount: '', bankOwner: '', bankName: '', tagline: '', chipCount: 30, minPrepMinutes: 4 };
-  const bankFields = ['bankBin', 'bankAccount', 'bankOwner', 'bankName'];
+  const settingsDefaults = { storeName: 'Quầy Cà Phê', branchName: 'CN01 · Nguyễn Huệ', tagline: '', chipCount: 30, minPrepMinutes: 4 };
   const deliveryChannels = { GRABFOOD: 'GrabFood', SHOPEEFOOD: 'ShopeeFood' };
   const deliveryStates = { PREPARING: 'Đang pha', READY: 'Chờ bàn giao', HANDED_OFF: 'Đã bàn giao', CANCELLED: 'Đã hủy', HISTORY: 'Đơn lịch sử' };
   const productGroups = { coffee: 'Cà phê', tea: 'Trà', freeze: 'Đá xay', bakery: 'Bánh' };
@@ -27,6 +26,7 @@
     let pairedScreen;
     let pairing;
     let pendingPayment = null;
+    let openingVietQr = false;
     let localScreen;
     let localChannel;
     let localPaidOrder;
@@ -115,15 +115,8 @@
         submit(form, async data => {
           for (const field of Object.keys(settingsDefaults)) data[field] = data[field].trim();
           if (!data.storeName || !data.branchName) throw new Error('Nhập tên cửa hàng và chi nhánh.');
-          if ((data.bankBin || data.bankAccount || data.bankOwner) &&
-              (!/^\d{6}$/.test(data.bankBin) || !/^\d{4,19}$/.test(data.bankAccount) || !data.bankOwner)) {
-            throw new Error('Điền đủ mã BIN, số tài khoản và tên chủ tài khoản.');
-          }
           const original = settingsBaseline || settings();
           const changed = Object.keys(settingsDefaults).filter(field => data[field] !== String(original[field]));
-          if (bankFields.some(field => changed.includes(field))) {
-            changed.push(...bankFields.filter(field => !changed.includes(field)));
-          }
           const patch = Object.fromEntries(changed.map(field => [field, data[field]]));
           const expected = Object.fromEntries(changed.map(field => [field, original[field]]));
           try {
@@ -463,13 +456,12 @@
       if ($('detachVip')) $('detachVip').onclick = () => attachMember(null, false);
     }
 
-    function paymentSnapshot(method, summary) {
-      const config = settings();
+    function paymentSnapshot(method, summary, receiver) {
       const { cart, grandTotalPayable: total } = summary;
       return {
+        ...receiver,
         method, phase: 'PENDING', total, orderNumber: cart.orderNumber, draftId: cart.orderId,
         reference: 'QC ' + (cart.orderNumber || '').replace(/[^A-Za-z0-9]/g, '') + ' ' + window.crypto.randomUUID().slice(0, 6).toUpperCase(),
-        bank: config.bankBin, account: config.bankAccount, owner: config.bankOwner, bankName: config.bankName,
         lineIds: cart.items.map(item => item.uid),
         expiresAt: Date.now() + 300000
       };
@@ -566,13 +558,28 @@
       if (!connected()) localPaidOrder = order.id;
     }
 
-    function showPayment(summary, method, onConfirm) {
-      const display = paymentSnapshot(method, summary);
+    async function showPayment(summary, method, onConfirm) {
+      if (openingVietQr) return;
+      const signature = JSON.stringify(summary.cart);
+      let receiver;
+      if (method === 'VIETQR') {
+        openingVietQr = true;
+        try {
+          ({ receiver } = await window.CafeCloud.request('/payment-account', { authenticated:false }));
+        } catch (error) {
+          return showToast('Chưa mở được VietQR', error.status ? error.message : 'Kết nối lại máy chủ để tải tài khoản nhận tiền.', 'warning');
+        } finally {
+          openingVietQr = false;
+        }
+        const current = window.FnBDB.getActiveCartSummary();
+        if (current.grandTotalPayable !== summary.grandTotalPayable || JSON.stringify(current.cart) !== signature) {
+          return showToast('Đơn vừa thay đổi', 'Kiểm tra giỏ và mở lại VietQR.', 'warning');
+        }
+      }
+      const display = paymentSnapshot(method, summary, receiver);
       const chips = window.FnBDB.pickupChipOptions();
       display.buzzerNumber = chips.includes(Number(summary.cart.buzzerNumber)) ? Number(summary.cart.buzzerNumber) : chips[0];
       if (!display.buzzerNumber) return showToast('Hết chip trống', 'Thu lại chip đã giao trước khi nhận tiền.', 'warning');
-      if (method === 'VIETQR' && !display.bank) return showToast('Chưa cấu hình VietQR', 'Lưu tài khoản nhận tiền trong Cài đặt cửa hàng.', 'warning');
-      const signature = JSON.stringify(summary.cart);
       openDynamicModal(method === 'CASH' ? 'Kiểm tra đơn thu tiền mặt' : 'Kiểm tra đơn VietQR',
         '<div class="payment-review">' + summary.cart.items.map(item =>
           '<p><strong>' + item.qty + ' × ' + escapeHtml(item.name) + '</strong><small>' + escapeHtml(itemModifiers(item)) + '</small></p>').join('') +

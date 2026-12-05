@@ -5,7 +5,7 @@ import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import { addItem, browserFixture, tab } from './browser-fixture.mjs';
 
-test('UI: hai phiên lưu hai trường độc lập mà vẫn giữ VietQR mới', async t => {
+test('UI: hai phiên lưu hai trường cửa hàng độc lập', async t => {
   const { admin, op, state, visit } = await browserFixture(t);
   await op(admin, 'saveStoreSettings', [{ storeName:'QA', branchName:'QA', bankBin:'970436',
     bankAccount:'0000000000', bankOwner:'QA', chipCount:30, minPrepMinutes:4 }]);
@@ -13,14 +13,15 @@ test('UI: hai phiên lưu hai trường độc lập mà vẫn giữ VietQR mớ
   for (const page of [a,b]) {
     await tab(page, 'mgr', 'general');
   }
-  await a.locator('#storeSettingsForm [name=bankAccount]').fill('0000000001');
+  assert.equal(await a.locator('#storeSettingsForm [name=bankAccount]').count(), 0);
+  await a.locator('#storeSettingsForm [name=branchName]').fill('Chi nhánh QA đổi');
   await b.locator('#storeSettingsForm [name=tagline]').fill('QA mới');
   await a.locator('#storeSettingsForm [type=submit]').click();
   await a.locator('#storeSettingsStatus').getByText('Đã lưu cài đặt cửa hàng.').waitFor();
   await b.locator('#storeSettingsForm [type=submit]').click();
   await b.locator('#storeSettingsStatus').getByText('Đã lưu cài đặt cửa hàng.').waitFor();
   const saved = (await state(admin)).storeSettings;
-  assert.equal(saved.bankAccount, '0000000001');
+  assert.equal(saved.branchName, 'Chi nhánh QA đổi');
   assert.equal(saved.tagline, 'QA mới');
 });
 
@@ -299,10 +300,10 @@ test('UI: thu ngân dùng cảm ứng và mở màn hình khách cùng máy ngay
 });
 
 test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và giao hàng', async t => {
-  const { account, admin, call, op, ready, state, visit } = await browserFixture(t);
+  const paymentAccount = { bank:'970418', account:'111222333', owner:'QA TEST ACCOUNT', bankName:'BIDV' };
+  const { account, admin, call, op, ready, state, visit } = await browserFixture(t, { paymentAccount });
   const { username, password, token } = await account('CASHIER');
-  await op(admin, 'saveStoreSettings', [{ storeName: 'Quầy Cà Phê QA', branchName: 'Chi nhánh QA', bankBin: '970418',
-    bankAccount: '111222333', bankOwner: 'QA TEST ACCOUNT', bankName: 'BIDV' }]);
+  await op(admin, 'saveStoreSettings', [{ storeName:'Quầy Cà Phê QA', branchName:'Chi nhánh QA' }]);
   await op(admin, 'saveOffer', [{ code: 'QA7000', title: 'Ưu đãi QA', type: 'FIXED', value: 7000, minOrder: 0 }, null]);
   const { member } = await call('/members', { token: admin, body: { phone: '0900000036', name: 'Khách QA riêng', tier: 'GOLD' }, status: 201 });
   const { screen } = await call('/counter-screen', { token, body: {} });
@@ -366,6 +367,7 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   // The test updates the cart from a different terminal via the API.
   await pos.waitForFunction(() => FnBDB.getActiveCartSummary().grandTotalPayable === 30050);
   await pos.locator('#btnPayQrF10').click();
+  await pos.locator('#staffPaymentCard').getByText(paymentAccount.account, { exact:true }).waitFor();
   const canvas = guest.locator('#cfdPaymentCard canvas');
   const image = PNG.sync.read(await canvas.screenshot());
   const qr = jsQR(new Uint8ClampedArray(image.data), image.width, image.height)?.data;

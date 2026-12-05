@@ -55,9 +55,9 @@ async function jsonBody(request) {
   }
 }
 
-export async function makeHandler(database, { staffKey, allowedOrigins }) {
+export async function makeHandler(database, { staffKey, allowedOrigins, paymentAccount }) {
   await database.batch(schema.map(sql => statement(sql)));
-  const store = await createStore(database, staffKey);
+  const store = await createStore(database, staffKey, paymentAccount);
   await database.execute(statement(`CREATE TRIGGER IF NOT EXISTS reverse_member_credit AFTER INSERT ON cafe_refunds
   BEGIN
     UPDATE vip_members SET
@@ -104,7 +104,7 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
         return send(200, { paired, display });
       }
       const actor = await store.authenticate(request);
-      if (/^\/(?:auth|accounts|store|pickup|catalog)(?:\/|$)/.test(path)) {
+      if (/^\/(?:auth|accounts|store|pickup|catalog|payment-account)(?:\/|$)/.test(path)) {
         const reply = await store.route(method, path, request, () => jsonBody(request), actor);
         return send(reply.status, reply.data);
       }

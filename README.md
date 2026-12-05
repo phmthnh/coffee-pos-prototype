@@ -12,7 +12,7 @@ Prototype bán hàng tại quầy, pha chế, nhận đồ bằng chip rung và 
 - **Quản lý → Báo cáo**. Lọc giao dịch bán và hoàn tiền theo ngày ghi nhận và kênh hoặc tải CSV. Đơn bán lưu giá vốn và phí tại thời điểm ghi nhận. Mục P&L dự phóng dùng số liệu lịch sử mẫu và các tham số của prototype.
 - **Quản lý → Giá & định lượng / Kho nguyên liệu**. Sửa công thức cỡ M, kiểm kê và cân đối chênh lệch bằng bút toán có lý do. Khi xác nhận hoàn tiền cho đơn chưa pha, quản lý có thể chọn hoàn lại nguyên liệu.
 - **Quản lý → Giá & định lượng**. Nhập đơn giá VND theo đơn vị tồn kho, ngày và nguồn từ báo giá của nhà cung cấp. Báo giá mới nhất cập nhật giá tham chiếu. Nhập phiếu mua hàng để cập nhật giá WAC.
-- **Quản lý → Cài đặt cửa hàng**. Đổi tên quầy, số chip, thời gian chuẩn bị và tài khoản nhận VietQR. Mở **Thuế và chi phí** khi cần chỉnh tham số báo cáo.
+- **Quản lý → Cài đặt cửa hàng**. Đổi tên quầy, số chip và thời gian chuẩn bị. Mở **Thuế và chi phí** khi cần chỉnh tham số báo cáo.
 
 ### Kiểm thử tự động
 
@@ -37,7 +37,7 @@ Turso giữ dữ liệu hoạt động dùng chung. SQLite WebAssembly đọc d�
 ## Vận hành tại quầy
 
 - **Bán hàng → Nhận đồ** hiển thị đơn đang pha và đã sẵn sàng, rồi trả chip về danh sách trống khi đã giao. **Pha chế** hiển thị thẻ đơn và thời gian chờ. **Vận chuyển** gom đơn GrabFood và ShopeeFood, cho phép ghi người nhận, địa chỉ, mã đối tác, tài xế và xác nhận bàn giao sau khi pha xong.
-- **Hiện VietQR** đưa số tiền và mã lên màn hình khách đã ghép. Thu ngân xác nhận sau khi đối chiếu tiền. **Thu tiền mặt** hiển thị số tiền và phương thức trên màn hình khách. Thiết lập tài khoản nhận tiền trong **Cài đặt cửa hàng**.
+- **Hiện VietQR** đưa số tiền và mã lên màn hình khách đã ghép. Mọi thu ngân dùng tài khoản nhận tiền chung do máy chủ cấp. Thu ngân xác nhận sau khi đối chiếu tiền. **Thu tiền mặt** hiển thị số tiền và phương thức trên màn hình khách.
 - **Quản lý → Thực đơn & ưu đãi** cho phép thêm món, dùng lại định lượng, sửa giá và ảnh, ẩn hoặc mở bán, và đặt lịch ưu đãi theo ngày. Trong phiên có đăng nhập, các chỉnh sửa này lưu dùng chung trên Turso. Ảnh minh họa mặc định được phục vụ cùng trang GitHub Pages.
 - **In phiếu** và **In tem** mở hộp thoại in của trình duyệt. Chọn máy in và giấy phù hợp tại quầy. Nút **Mở két** ghi yêu cầu vào nhật ký. Người có quyền thực hiện mở két bằng chìa khóa.
 - **Kết ca** tính cả số tiền nhập ở ô **Tiền mặt đếm ngoài bảng**. Kiểm tra số tiền thực đếm trước khi xác nhận chốt ca.
@@ -53,3 +53,5 @@ Bản công khai mặc định lưu đơn và hồ sơ trên trình duyệt. Dù
 - Màn hình quầy chỉ hiển thị thông tin nhận đồ như chip, số tiền và giờ dự kiến. Khi món sẵn sàng, nhân viên dùng bộ phát chip của quầy để rung chip vật lý và xác nhận thu hồi sau khi giao.
 
 Để kiểm thử tại máy phát triển, dùng Node.js 24, đặt `CAFE_STAFF_KEY` và `PORT=8791`, rồi chạy `npm run shared`. Giao diện ở `http://127.0.0.1:8765` kết nối API kiểm thử ở `http://127.0.0.1:8791`. Có thể đặt `CAFE_SQLITE_FILE` để chọn tệp SQLite của máy chủ.
+
+Tài khoản VietQR của từng môi trường do biến `CAFE_VIETQR_ACCOUNT` cung cấp dưới dạng JSON gồm `bank` (BIN), `account` (số tài khoản), `owner` (chủ tài khoản) và `bankName`.

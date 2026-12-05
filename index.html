@@ -710,11 +710,7 @@
                 <label>Thông điệp trên màn hình khách<input name="tagline" maxlength="100" /></label>
                 <label>Số chip tại quầy<input name="chipCount" type="number" min="1" max="99" required /></label>
                 <label>Thời gian chuẩn bị tối thiểu (phút)<input name="minPrepMinutes" type="number" min="1" max="60" required /></label>
-                <label>Tên ngân hàng<input name="bankName" maxlength="60" /></label>
-                <label>Mã BIN ngân hàng (6 chữ số)<input name="bankBin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" /></label>
-                <label>Số tài khoản nhận tiền<input name="bankAccount" inputmode="numeric" pattern="[0-9]{4,19}" maxlength="19" /></label>
-                <label>Tên chủ tài khoản<input name="bankOwner" maxlength="80" /></label>
-                <p class="form-note">VietQR tạo theo số tiền và nội dung riêng của đơn. Thu ngân đối chiếu tiền đã vào tài khoản trước khi xác nhận.</p>
+                <p class="form-note">Mọi thu ngân dùng chung tài khoản nhận VietQR. Màn hình thanh toán hiển thị người nhận, số tài khoản và nội dung của từng đơn.</p>
                 <div class="ops-form-actions erp-card-actions"><button type="submit" class="btn-touch btn-primary">Lưu cài đặt</button><button id="reloadStoreSettings" type="button" class="btn-touch btn-outline">Tải lại cấu hình</button><output id="storeSettingsStatus" aria-live="polite"></output></div>
               </form>
             </section>
@@ -902,7 +898,7 @@
   <script src="db-seed.js?v=16"></script>
   <script src="vendor/qrcode.js"></script>
   <script src="counter-view.js?v=16"></script>
-  <script src="operations.js?v=22"></script>
+  <script src="operations.js?v=23"></script>
   <script src="cloud-store.js?v=22"></script>
   <script src="app.js?v=22"></script>
 </body>

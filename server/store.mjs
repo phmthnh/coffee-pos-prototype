@@ -11,10 +11,21 @@ const staff = ['CASHIER', 'MANAGER', 'ADMIN'];
 const kitchen = ['BARISTA', 'MANAGER', 'ADMIN'];
 const managers = ['MANAGER', 'ADMIN'];
 const paymentMethods = ['CASH','VIETQR'];
+const bankFields = { bank:'bankBin', account:'bankAccount', owner:'bankOwner', bankName:'bankName' };
 const channels = ['DINE_IN','TAKEAWAY','GRABFOOD','SHOPEEFOOD'];
 const uuid = /^[a-f0-9-]{36}$/i;
 const loginName = /^[a-z0-9_.-]{3,32}$/;
 const error = (message, status = 400) => Object.assign(new Error(message), { status });
+
+export function parsePaymentAccount(value) {
+  try {
+    const { bank, account, owner, bankName } = JSON.parse(value || 'null') || {};
+    if (typeof bank !== 'string' || !/^\d{6}$/.test(bank) ||
+        typeof account !== 'string' || !/^\d{4,19}$/.test(account) ||
+        typeof owner !== 'string' || !owner.trim() || typeof bankName !== 'string' || !bankName.trim()) return null;
+    return { bank, account, owner:owner.trim(), bankName:bankName.trim() };
+  } catch { return null; }
+}
 
 const schema = [
   `CREATE TABLE IF NOT EXISTS staff_accounts (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL,
@@ -139,7 +150,7 @@ function validateLine(model, input = {}, editing) {
   return result;
 }
 
-export async function createStore(database, bootstrapKey) {
+export async function createStore(database, bootstrapKey, paymentAccount) {
   await database.batch(schema.map(sql => statement(sql)));
   const run = (sql, ...values) => database.execute(statement(sql, ...values));
   const first = async (sql, ...values) => (await run(sql, ...values)).rows[0];
@@ -185,6 +196,10 @@ export async function createStore(database, bootstrapKey) {
   async function view({ revision, shop }, actor) {
     const draft = (Object.hasOwn(shop.registers,actor.username) && shop.registers[actor.username]) || resetRegister(shop.activeCart);
     const state = project(shop, draft, actor);
+    if (paymentAccount !== undefined && staff.includes(actor.role)) {
+      state.storeSettings = { ...state.storeSettings, ...Object.fromEntries(Object.entries(bankFields)
+        .map(([key, field]) => [field, paymentAccount?.[key] || ''])) };
+    }
     if (state.activeCart.sharedMember?.id && staff.includes(actor.role)) {
       const member = await first(`SELECT ${memberColumns} FROM vip_members m WHERE m.id=?`, state.activeCart.sharedMember.id);
       if (member) {
@@ -336,6 +351,9 @@ export async function createStore(database, bootstrapKey) {
             (shop.storeSettings && (!expected || typeof expected !== 'object' || Array.isArray(expected)))) {
           throw error('Tải lại giao diện để lưu cài đặt với dữ liệu mới nhất.',409);
         }
+        if (paymentAccount !== undefined && Object.values(bankFields).some(field => Object.hasOwn(settings, field))) {
+          throw error('Tài khoản VietQR dùng chung được đặt trên máy chủ.',409);
+        }
         result = engine.saveStoreSettings(settings, expected);
         if (!result) throw error('Cài đặt không hợp lệ hoặc vừa đổi trên máy khác. Tải lại biểu mẫu rồi kiểm tra trước khi lưu.',409);
       } else if (name === 'saveDelivery') {
@@ -410,6 +428,11 @@ export async function createStore(database, bootstrapKey) {
 
   async function route(method, path, request, body, actor) {
     if (method === 'POST' && path === '/auth/login') return { status:200,data:await login(await body(),request) };
+    if (method === 'GET' && path === '/payment-account') {
+      const receiver = paymentAccount === undefined ? bankDetails((await snapshot()).shop) : paymentAccount;
+      if (!receiver) throw error('Chưa cấu hình tài khoản VietQR dùng chung.',409);
+      return { status:200, data:{ receiver } };
+    }
     if (method === 'GET' && (path === '/pickup' || path === '/catalog')) {
       const { shop } = await snapshot();
       if (path === '/pickup') return {status:200,data:{rows:shop.completedOrders.filter(order => ['PREPARING','READY'].includes(order.pickupStatus) && order.buzzerNumber)
@@ -486,8 +509,9 @@ export async function createStore(database, bootstrapKey) {
   }
 
   function bankDetails(shop) {
+    if (paymentAccount !== undefined) return paymentAccount;
     const { bankBin, bankAccount, bankOwner, bankName } = shop.storeSettings || {};
-    return { bank: bankBin || '', account: bankAccount || '', owner: bankOwner || '', bankName: bankName || '' };
+    return bankBin && bankAccount && bankOwner ? { bank:bankBin, account:bankAccount, owner:bankOwner, bankName:bankName || bankBin } : null;
   }
 
   async function paymentDetails(shop, register, lineIds) {
@@ -510,7 +534,7 @@ export async function createStore(database, bootstrapKey) {
     const summary = await paymentDetails(shop, register, display.lineIds);
     if (!summary || summary.grandTotalPayable !== display.total) throw error('Đơn đã đổi. Mở lại thanh toán.',409);
     const bank = display.method === 'VIETQR' ? bankDetails(shop) : {};
-    if (display.method === 'VIETQR' && !bank.bank) throw error('Chưa cấu hình tài khoản nhận tiền.',409);
+    if (!bank) throw error('Chưa cấu hình tài khoản VietQR dùng chung.',409);
     return {
       phase: 'PENDING', method: display.method, reference: display.reference, lineIds: display.lineIds,
       total: summary.grandTotalPayable, registerVersion: register.version, ...bank
@@ -524,8 +548,8 @@ export async function createStore(database, bootstrapKey) {
     if (payment?.phase === 'PENDING' && payment.registerVersion === register.version && payment.expiresAt > Date.now()) {
       const summary = await paymentDetails(shop, register, payment.lineIds);
       const currentBank = payment.method === 'VIETQR' ? bankDetails(shop) : {};
-      if (summary && summary.grandTotalPayable === payment.total
-          && currentBank.bank === payment.bank && currentBank.account === payment.account && currentBank.owner === payment.owner) {
+      if (summary && currentBank && summary.grandTotalPayable === payment.total
+          && Object.keys(bankFields).every(field => currentBank[field] === payment[field])) {
         return {
           phase: 'PENDING', method: payment.method, reference: payment.reference, total: payment.total,
           orderNumber: summary.cart.orderNumber, items: counterItems(summary.cart.items, shop.menuItems),

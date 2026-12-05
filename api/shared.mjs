@@ -1,5 +1,6 @@
 import { createClient } from '@libsql/client/http';
 import { makeHandler } from '../server/shared.mjs';
+import { parsePaymentAccount } from '../server/store.mjs';
 
 let service;
 export default async function handler(request, response) {
@@ -9,7 +10,8 @@ export default async function handler(request, response) {
   }
   try {
     service ??= makeHandler(createClient({ url: TURSO_DATABASE_URL, authToken: TURSO_AUTH_TOKEN }), {
-      staffKey: CAFE_STAFF_KEY, allowedOrigins: new Set(['https://phmthnh.github.io'])
+      staffKey: CAFE_STAFF_KEY, allowedOrigins: new Set(['https://phmthnh.github.io']),
+      paymentAccount: parsePaymentAccount(process.env.CAFE_VIETQR_ACCOUNT)
     });
     return await (await service)(request, response);
   } catch (error) {

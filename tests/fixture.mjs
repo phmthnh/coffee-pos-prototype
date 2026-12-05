@@ -17,12 +17,12 @@ export async function listen(t, handler) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-export async function fixture(t, { origin, opening = 0 } = {}) {
+export async function fixture(t, { origin, opening = 0, paymentAccount } = {}) {
   const db = createClient({ url: 'file::memory:' });
   const staffKey = randomBytes(24).toString('hex');
   let url;
   try {
-    const handler = await makeHandler(db, { staffKey, allowedOrigins: new Set(origin ? [origin] : []) });
+    const handler = await makeHandler(db, { staffKey, allowedOrigins: new Set(origin ? [origin] : []), paymentAccount });
     url = await listen(t, handler);
   } catch (error) {
     db.close();

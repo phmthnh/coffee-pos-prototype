@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { makeHandler } from './shared.mjs';
+import { parsePaymentAccount } from './store.mjs';
 
 const staffKey = process.env.CAFE_STAFF_KEY;
 if (!staffKey || staffKey.length < 24) throw new Error('Set CAFE_STAFF_KEY to a random key of at least 24 characters.');
@@ -25,7 +26,8 @@ const batch = statements => {
 };
 const allowedOrigins = new Set((process.env.CAFE_ORIGINS ||
   'http://127.0.0.1:8765,http://localhost:8765,https://phmthnh.github.io').split(',').map(origin => origin.trim()));
-const handler = await makeHandler({ execute, batch }, { staffKey, allowedOrigins });
+const paymentAccount = process.env.CAFE_VIETQR_ACCOUNT === undefined ? undefined : parsePaymentAccount(process.env.CAFE_VIETQR_ACCOUNT);
+const handler = await makeHandler({ execute, batch }, { staffKey, allowedOrigins, paymentAccount });
 createServer(handler).listen(Number(process.env.PORT || 8788), process.env.CAFE_HOST || '127.0.0.1', () => {
   console.log('Quầy Cà Phê shared SQL API is ready.');
 });

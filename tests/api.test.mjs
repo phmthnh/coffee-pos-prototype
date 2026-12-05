@@ -58,6 +58,26 @@ test('API: lịch sử thành viên và ưu đãi tự lên hạng theo đơn ch
   assert.equal(updated.orders.filter(order=>order.status==='REFUNDED').length, 2);
 });
 
+test('API: tài khoản VietQR cố định áp dụng cho mọi thu ngân và màn hình khách', async t => {
+  const paymentAccount = { bank:'970418', account:'111222333', owner:'QA TEST ACCOUNT', bankName:'BIDV' };
+  const { account, add, admin, call, db, op, state } = await fixture(t, { paymentAccount });
+  await db.execute("UPDATE cafe_shop SET document=json_set(document,'$.storeSettings.bankBin','970436','$.storeSettings.bankAccount','0000000000','$.storeSettings.bankOwner','QA CŨ') WHERE id=1");
+  assert.deepEqual((await call('/payment-account')).receiver, paymentAccount);
+  await op(admin, 'saveStoreSettings', [{ bankAccount:'0000000001' }, { bankAccount:paymentAccount.account }], 409);
+  for (const username of ['quay-qa-a','quay-qa-b']) {
+    const { token } = await account('CASHIER', username);
+    assert.equal((await state(token)).storeSettings.bankAccount, paymentAccount.account);
+    const { state: draft } = await add(token);
+    const { screen } = await call('/counter-screen', { token, body:{} });
+    await call('/display/' + screen, { token, method:'PUT', body:{ display:{
+      phase:'PENDING', method:'VIETQR', total:39000, reference:'QC QA 123', lineIds:draft.activeCart.items.map(item => item.uid)
+    } } });
+    const { display } = await call('/display/' + screen);
+    assert.deepEqual({ bank:display.bank, account:display.account, owner:display.owner, bankName:display.bankName }, paymentAccount);
+    assert.equal(display.total, 39000);
+  }
+});
+
 test('API: cấu hình VietQR dùng mốc từng trường và che số tài khoản trong audit', async t => {
   const { admin, op, state } = await fixture(t);
   const original = { storeName:'QA', branchName:'QA', bankBin:'970436', bankAccount:'0000000000', bankOwner:'QA',
