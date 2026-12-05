@@ -47,7 +47,7 @@ test('Phát hành: lưu yêu cầu mở két từ POS vào nhật ký máy chủ
   const before = (await requests()).length;
   await page.getByRole('button', { name: /Mở két/ }).click();
   try {
-    await page.getByText('Đã ghi yêu cầu mở két', { exact: true }).waitFor();
+    await page.locator('#toastContainer').getByText('Đã ghi yêu cầu mở két', { exact: true }).waitFor();
   } catch (error) {
     assert.deepEqual(errors, [], 'Mở két phát sinh lỗi giao diện');
     throw error;
@@ -115,7 +115,7 @@ test('Phát hành: chốt ca tự điền phải khớp tới đơn vị đồng
   assert.match(summary, /\(KHỚP 100%\)/, `Tiền lý thuyết ${expected}đ, tổng thực đếm phải khớp khi dùng nút tự điền`);
   assert.equal(await page.locator('#zReportOtherCash').inputValue(), '950');
   await page.locator('#closeShiftButton').click();
-  await page.getByText(/^Đã chốt CA-/).waitFor();
+  await page.locator('#toastContainer').getByText(/^Đã chốt CA-/).waitFor();
   const [closed] = (await state(token)).closedShiftsArchive;
   assert.equal(closed.actualCountedCash, expected);
   assert.equal(closed.variance, 0);
@@ -133,7 +133,7 @@ test('Phát hành: tiền thuê được lưu dùng chung và giữ nguyên qua 
   await utilities.fill('123456');
   await page.locator('#cfgVatRate').selectOption('10');
   await page.locator('#taxAndOpexForm button').last().click();
-  await page.getByText('Đã lưu cấu hình thuế và chi phí cố định', { exact: true }).waitFor();
+  await page.locator('#toastContainer').getByText('Đã lưu cấu hình thuế và chi phí cố định', { exact: true }).waitFor();
   const saved = await state(admin);
   assert.equal(saved.fixedOpexItems.find(item => item.id === 'OPEX-01').monthlyAmount, newRent);
   assert.equal(saved.fixedOpexItems.find(item => item.id === 'OPEX-02').monthlyAmount, 123456);

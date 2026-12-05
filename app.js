@@ -383,6 +383,31 @@
     if (Object.hasOwn(MANAGER_HEADINGS, tab) && window.CafeCloud.viewAllowed('manager')) activateManagerTabInternal(tab);
   };
 
+  function initManagerNavigation() {
+    const view = $('view-manager');
+    const toggle = $('managerNavToggle');
+    const icon = toggle?.querySelector('.manager-nav-toggle-icon');
+    if (!view || !toggle || !icon) return;
+
+    const storageKey = 'cafe-manager-nav-collapsed-v1';
+    let collapsed = false;
+    try { collapsed = window.localStorage.getItem(storageKey) === 'true'; } catch (error) { /* optional preference */ }
+
+    function applyCollapsedState(nextCollapsed) {
+      collapsed = Boolean(nextCollapsed);
+      view.classList.toggle('manager-nav-collapsed', collapsed);
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+      const label = collapsed ? 'Mở rộng menu quản lý' : 'Thu gọn menu quản lý';
+      toggle.setAttribute('aria-label', label);
+      toggle.title = label;
+      icon.textContent = collapsed ? '›' : '‹';
+      try { window.localStorage.setItem(storageKey, String(collapsed)); } catch (error) { /* optional preference */ }
+    }
+
+    applyCollapsedState(collapsed);
+    toggle.addEventListener('click', () => applyCollapsedState(!collapsed));
+  }
+
   function activateManagerTabInternal(tab) {
     uiState.activeManagerTab = tab;
     if (tab === 'market-bom') document.querySelector('.manager-tools').open = true;
@@ -2347,6 +2372,7 @@
 
     operations = window.createCafeOperations({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers });
     operations.bind();
+    initManagerNavigation();
     document.addEventListener('error', event => {
       const image = event.target;
       if (image instanceof HTMLImageElement && image.dataset.fallback) {

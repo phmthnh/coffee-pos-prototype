@@ -542,6 +542,41 @@ test('UI: quảng bá khi quầy trống, thoát bằng chạm hoặc khi thu ng
   assert.deepEqual(errors, []);
 });
 
+test('UI: thanh điều hướng quản lý nổi, thu gọn/mở rộng và ghi nhớ lựa chọn', async t => {
+  const { account, visit } = await browserFixture(t);
+  const { token } = await account('MANAGER');
+  const { page, errors } = await visit('/', { token, width:1280 });
+  const view = page.locator('#view-manager.active');
+  const toggle = page.locator('#managerNavToggle');
+  const label = page.locator('[data-mgr-tab="dashboard"] .manager-nav-label');
+  const navStyle = await page.locator('#view-manager .backoffice-nav').evaluate(element => {
+    const style = getComputedStyle(element);
+    return { borderRadius:style.borderRadius, boxShadow:style.boxShadow };
+  });
+
+  await view.waitFor();
+  await toggle.waitFor();
+  assert.notEqual(navStyle.borderRadius, '0px');
+  assert.notEqual(navStyle.boxShadow, 'none');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(await label.isVisible(), true);
+
+  await toggle.click();
+  await page.locator('#view-manager.manager-nav-collapsed').waitFor();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await label.isVisible(), false);
+  assert.equal(await page.locator('[data-mgr-tab="dashboard"]').getAttribute('aria-label'), 'Tổng quan');
+  assert.equal(await page.evaluate(() => localStorage.getItem('cafe-manager-nav-collapsed-v1')), 'true');
+
+  await page.reload();
+  await page.locator('#view-manager.manager-nav-collapsed').waitFor();
+  assert.equal(await page.locator('#managerNavToggle').getAttribute('aria-expanded'), 'false');
+  await page.locator('#managerNavToggle').click();
+  await page.locator('#view-manager.active:not(.manager-nav-collapsed)').waitFor();
+  assert.equal(await page.locator('[data-mgr-tab="dashboard"] .manager-nav-label').isVisible(), true);
+  assert.deepEqual(errors, []);
+});
+
 test('UI: quản lý đăng ký hồ sơ mới, sau đó tra lịch sử theo hồ sơ', async t => {
   const { account, add, call, op, pay, visit } = await browserFixture(t);
   const manager = await account('MANAGER');

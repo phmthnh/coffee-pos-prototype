@@ -7,6 +7,7 @@ Tài liệu này mô tả luồng dữ liệu **đang được triển khai tron
 - **Quầy POS, Quản lý, Pha chế** là các khu vực trên giao diện nhân viên. Thu ngân chọn món và xác nhận giao dịch. Khách xem thực đơn, đơn đang chọn và thông tin thanh toán trên màn hình riêng.
 - **Chế độ dữ liệu chung** lưu trạng thái dùng chung vào SQLite qua Turso. GitHub Pages phục vụ ứng dụng tĩnh và Vercel phục vụ API.
 - **Chế độ cục bộ** lưu SQLite WebAssembly trong IndexedDB của trình duyệt. Dữ liệu này không tự đồng bộ sang Turso hoặc thiết bị khác. BroadcastChannel hỗ trợ đồng bộ giữa các tab cùng trình duyệt.
+- **Trung tâm thông báo thu ngân** lưu tối đa 80 thông báo trong `localStorage` của trình duyệt. Các tab cùng origin nhận sự kiện `storage`; lịch sử và trạng thái đã đọc hiện chưa đồng bộ lên Turso hoặc sang thiết bị khác.
 - Ký hiệu `E` là tác nhân hoặc hệ thống bên ngoài, `P` là tiến trình, `D` là kho dữ liệu. Nhãn `F` định danh luồng để tiện truy chiếu.
 
 ## DFD mức 0 · Sơ đồ ngữ cảnh
@@ -56,6 +57,7 @@ flowchart LR
     P3(("P3 · Thực thi thao tác<br/>giỏ riêng, chốt đơn, ca và trạng thái cửa hàng"))
     P4(("P4 · Phục vụ thực đơn và màn hình khách"))
     P5(("P5 · Chiếu dữ liệu cho báo cáo và lịch sử"))
+    P6(("P6 · Toast và trung tâm thông báo thu ngân"))
 
     D1[("D1 · Turso cafe_shop<br/>trạng thái cửa hàng và revision")]
     D2[("D2 · Sổ nghiệp vụ<br/>đơn, thao tác, giao nhận, hoàn tiền, audit")]
@@ -65,6 +67,7 @@ flowchart LR
     D6[("D6 · CAFE_VIETQR_ACCOUNT<br/>biến môi trường Vercel")]
     D7[("D7 · SQLite WASM báo cáo<br/>bộ nhớ trình duyệt ở chế độ chung")]
     D9[("D9 · Thông số kết nối và bootstrap key<br/>biến môi trường Vercel")]
+    D10[("D10 · Lịch sử thông báo cục bộ<br/>localStorage theo trình duyệt")]
 
     CASHIER -->|"F1 · Tìm món, sửa giỏ, xác nhận thanh toán"| P1
     BARISTA -->|"F2 · Tiến độ, ưu tiên, hoàn tất pha chế"| P1
@@ -96,6 +99,10 @@ flowchart LR
     P4 -->|"F28 · Menu, chi tiết món, tổng tiền, QR và trạng thái nhận"| GUEST
     GUEST -->|"F29 · Dữ liệu đăng ký hoặc thông tin khách nói với thu ngân"| CASHIER
     GUEST -->|"F30 · Khách quét mã và chuyển tiền bằng ứng dụng ngân hàng"| BANK
+    P1 -->|"F31 · Kết quả thao tác và nội dung toast"| P6
+    CASHIER -->|"F32 · Mở trung tâm, lọc nhóm, đánh dấu đã đọc"| P6
+    P6 -->|"F33 · Toast, số chưa đọc và lịch sử theo nhóm"| CASHIER
+    P6 <-->|"F34 · Đọc/ghi nội dung, loại, nhóm, thời gian và readAt"| D10
 ```
 
 ### Từ điển kho dữ liệu
@@ -111,6 +118,7 @@ flowchart LR
 | D7 | SQLite WASM `cloudDb` trong bộ nhớ trang | Bảng chiếu từ snapshot dùng chung để đọc báo cáo. Không phải kho SQL dùng chung và được dựng lại từ trạng thái máy chủ. |
 | D8 | SQLite WASM trong IndexedDB trình duyệt | Kho dữ liệu của chế độ cục bộ. Lưu trạng thái và các bảng đơn, nguyên liệu, giá tham chiếu, hoàn tiền và bút toán kho trên hồ sơ trình duyệt. |
 | D9 | Biến môi trường Vercel `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `CAFE_STAFF_KEY` | Cấu hình kết nối kho dùng chung và khóa tạo tài khoản/phiên ở API. Không gửi xuống trình duyệt. |
+| D10 | `localStorage` key `cafe-notification-center-v1` | Tối đa 80 toast đã phát, loại, nhóm, thời điểm và trạng thái đã đọc. Chỉ chia sẻ giữa các tab cùng origin trong một hồ sơ trình duyệt; không đồng bộ liên thiết bị. |
 
 Ở chế độ phát triển, `server/start.mjs` chạy cùng handler với một tệp SQLite cục bộ. Cấu hình VietQR cục bộ khi không có biến môi trường là giá trị trong cài đặt cửa hàng. Tài khoản dùng chung của production được cấu hình trên Vercel.
 
@@ -154,6 +162,27 @@ sequenceDiagram
 ```
 
 Ứng dụng ngân hàng không gửi trạng thái giao dịch trực tiếp vào POS. QR được dựng trên máy thu ngân và màn hình khách từ cùng bản xem trước. Trước khi lưu đơn, API tính lại số tiền để từ chối bản xem trước có giỏ hoặc tổng tiền đã đổi. Khi xác nhận, API ghi trạng thái cửa hàng và sổ giao dịch với cùng mã thao tác.
+
+## DFD mức 2 · Trung tâm thông báo thu ngân
+
+```mermaid
+flowchart LR
+    CASHIER["Thu ngân"]
+    POS(("P1 · Ứng dụng nhân viên"))
+    CENTER(("P6 · Toast và trung tâm thông báo"))
+    STORE[("D10 · localStorage<br/>tối đa 80 mục")]
+    OTHER["Tab khác cùng origin trên cùng trình duyệt"]
+
+    CASHIER -->|"Thao tác bán hàng, quản lý hoặc vận hành"| POS
+    POS -->|"showToast: tiêu đề, nội dung, mức độ"| CENTER
+    CENTER -->|"Toast tạm thời, nhãn nhóm và nút mở trung tâm"| CASHIER
+    CASHIER -->|"Mở lại, lọc đơn/kho/khách/hệ thống, đánh dấu đã đọc"| CENTER
+    CENTER <-->|"Lưu và tải tối đa 80 mục cùng readAt"| STORE
+    STORE -->|"Sự kiện storage cùng origin"| OTHER
+    OTHER -->|"Tải lại trạng thái trung tâm"| STORE
+```
+
+Thông báo được phân nhóm tại giao diện theo nội dung toast; các nhóm hiện có là đơn hàng, kho và hàng hóa, khách hàng, hệ thống. Toast tự ẩn sau thời gian ngắn nhưng bản ghi vẫn còn trong lịch sử cục bộ. Huy hiệu và trạng thái đã đọc dựa trên cùng lịch sử này. Vì D10 nằm trong trình duyệt, bản ghi không được ghi vào API/Turso; việc chuyển sang thiết bị khác không mang theo lịch sử thông báo.
 
 ## DFD mức 2 · Đồng bộ nhiều thiết bị và chế độ cục bộ
 
@@ -202,12 +231,14 @@ flowchart LR
 | Thành viên | Thu ngân/quản lý ↔ API ↔ bảng VIP | Hồ sơ, số điện thoại, hạng, điểm, chi tiêu, lịch sử đơn | `server/shared.mjs`, `server/loyalty.mjs` |
 | Quản lý và báo cáo | Giao diện quản lý ← snapshot → SQLite báo cáo | Món, giá, ưu đãi, kho, chi phí, đơn, hoàn tiền và ca | `operations.js`, `sql-engine.js`, `db-seed.js` |
 | Hoàn tiền và hủy | Nhân viên/quản lý → API → sổ giao dịch | Lý do, trạng thái yêu cầu, hoàn tiền, ghi nhận lại kho và đảo điểm | `operations.js`, `db-seed.js`, `server/store.mjs` |
+| Thông báo thu ngân | `showToast()` → toast/trung tâm thông báo ↔ localStorage | Mức độ, nhóm, tiêu đề, nội dung và trạng thái đọc; tối đa 80 mục | `app.js`, `index.html`, `styles.css` |
 
 ## Lưu ý khi dùng sơ đồ
 
 - Sơ đồ là **DFD mức logic và triển khai**, không phải sơ đồ quan hệ ERD. D1 lưu phần lớn trạng thái nghiệp vụ dưới dạng một tài liệu JSON; các sổ giao dịch và thành viên VIP được chuẩn hóa thành bảng SQL riêng.
 - `database/fnb_sqlserver_schema_and_test.sql` là kịch bản thiết kế SQL Server riêng. Nó không phải đường ghi dữ liệu của phiên bản web hiện tại, vốn dùng SQLite/Turso và SQLite WebAssembly.
 - Trang menu công khai có thể đọc danh mục và ưu đãi. Các thay đổi nghiệp vụ dùng chung cần phiên nhân viên hợp lệ qua API.
+- Trung tâm thông báo là lịch sử giao diện theo trình duyệt, không phải hàng đợi thông báo máy chủ. Dấu chưa đọc trên thiết bị khác không được đảm bảo vì D10 chưa đồng bộ với Turso.
 - Mọi mốc “sẵn sàng”, “đã báo khách”, “ưu tiên” hoặc “đã giao” trong DFD là trạng thái phần mềm. Thiết bị rung chip vật lý và xác nhận tiền từ ngân hàng chưa có adapter/phản hồi trực tiếp trong mã nguồn.
 
 ## Nguồn đối chiếu

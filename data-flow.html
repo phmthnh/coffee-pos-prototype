@@ -88,6 +88,7 @@
 
     .diagram { min-height: 130px; overflow-x: auto; }
     .diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+    figure pre { overflow-x: auto; padding: 14px; border-radius: 10px; background: #f5f6ef; color: #17382c; font: .84rem/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
 
     figure p { margin: 16px 0 0; color: #546a5b; line-height: 1.6; }
     .status { color: #496553; }
@@ -127,40 +128,75 @@
     <section id="diagrams" aria-live="polite"></section>
   </main>
 
+  <!-- Fallback Mermaid blocks are embedded so this page also works from file://. -->
+  <script type="application/json" id="embedded-dfd-data">[{"title": "DFD mức 0 · Sơ đồ ngữ cảnh", "source": "flowchart LR\n    CASHIER[\"E1 · Thu ngân\"]\n    CUSTOMER[\"E2 · Khách hàng và màn hình khách\"]\n    BARISTA[\"E3 · Nhân viên pha chế\"]\n    MANAGER[\"E4 · Nhà quản lý\"]\n    BANK[\"E5 · Ứng dụng ngân hàng của khách\"]\n    COURIER[\"E6 · Đối tác giao hàng và tài xế\"]\n    SUPPLIER[\"E7 · Nhà cung cấp\"]\n    POS((\"P0 · Quầy Cà Phê POS\"))\n\n    CASHIER --\u003e|\"F1 · Món, tùy chỉnh, khách thành viên, thanh toán, ca làm\"| POS\n    POS --\u003e|\"F2 · Giỏ, tổng tiền, QR, trạng thái đơn, lịch sử và kết quả thao tác\"| CASHIER\n    POS --\u003e|\"F3 · Thực đơn, giới thiệu món, khuyến mãi, đơn đang chọn, QR và trạng thái nhận đồ\"| CUSTOMER\n    CUSTOMER --\u003e|\"F4 · Thông tin đăng ký thành viên và yêu cầu được nói với thu ngân\"| CASHIER\n    CUSTOMER --\u003e|\"F5 · Yêu cầu thanh toán bằng chuyển khoản\"| BANK\n    BANK --\u003e|\"F6 · Kết quả chuyển tiền hiển thị trong ứng dụng ngân hàng của khách\"| CUSTOMER\n    BARISTA --\u003e|\"F7 · Cập nhật pha chế, ưu tiên, sẵn sàng và giao đồ\"| POS\n    POS --\u003e|\"F8 · Phiếu pha chế, ghi chú, chip và thời gian dự kiến\"| BARISTA\n    MANAGER --\u003e|\"F9 · Món, giá, ưu đãi, công thức, tồn kho, nhà cung cấp, báo cáo và ca\"| POS\n    POS --\u003e|\"F10 · Báo cáo, lịch sử bán, tình trạng kho và kết quả vận hành\"| MANAGER\n    COURIER --\u003e|\"F11 · Thông tin tài xế và giao nhận do nhân viên nhập\"| CASHIER\n    CASHIER --\u003e|\"F12 · Thông tin bàn giao được nhân viên cung cấp cho đối tác\"| COURIER\n    SUPPLIER --\u003e|\"F13 · Báo giá và chứng từ nhập hàng do quản lý nhập\"| MANAGER"}, {"title": "DFD mức 1 · Các tiến trình và kho dữ liệu", "source": "flowchart LR\n    CASHIER[\"E1 · Thu ngân\"]\n    BARISTA[\"E2 · Pha chế và giao đồ\"]\n    MANAGER[\"E3 · Quản lý\"]\n    GUEST[\"E4 · Màn hình khách riêng\"]\n    BANK[\"E5 · Ngân hàng của khách\"]\n\n    P1((\"P1 · Giao diện nhân viên trên GitHub Pages\"))\n    P2((\"P2 · API dùng chung trên Vercel\u003cbr/\u003eđăng nhập, kiểm tra vai trò và phiên bản\"))\n    P3((\"P3 · Thực thi thao tác\u003cbr/\u003egiỏ riêng, chốt đơn, ca và trạng thái cửa hàng\"))\n    P4((\"P4 · Phục vụ thực đơn và màn hình khách\"))\n    P5((\"P5 · Chiếu dữ liệu cho báo cáo và lịch sử\"))\n    P6((\"P6 · Toast và trung tâm thông báo thu ngân\"))\n\n    D1[(\"D1 · Turso cafe_shop\u003cbr/\u003etrạng thái cửa hàng và revision\")]\n    D2[(\"D2 · Sổ nghiệp vụ\u003cbr/\u003eđơn, thao tác, giao nhận, hoàn tiền, audit\")]\n    D3[(\"D3 · Thành viên VIP\u003cbr/\u003evip_members, vip_credits\")]\n    D4[(\"D4 · Tài khoản, phiên và mã ghép màn hình\")]\n    D5[(\"D5 · counter_displays\u003cbr/\u003eảnh chụp thanh toán có hạn dùng\")]\n    D6[(\"D6 · CAFE_VIETQR_ACCOUNT\u003cbr/\u003ebiến môi trường Vercel\")]\n    D7[(\"D7 · SQLite WASM báo cáo\u003cbr/\u003ebộ nhớ trình duyệt ở chế độ chung\")]\n    D9[(\"D9 · Thông số kết nối và bootstrap key\u003cbr/\u003ebiến môi trường Vercel\")]\n    D10[(\"D10 · Lịch sử thông báo cục bộ\u003cbr/\u003elocalStorage theo trình duyệt\")]\n\n    CASHIER --\u003e|\"F1 · Tìm món, sửa giỏ, xác nhận thanh toán\"| P1\n    BARISTA --\u003e|\"F2 · Tiến độ, ưu tiên, hoàn tất pha chế\"| P1\n    MANAGER --\u003e|\"F3 · Sửa danh mục, ưu đãi, công thức, kho, báo cáo\"| P1\n    P1 --\u003e|\"F4 · Đọc/ghi, giỏ nháp, bản xem trước thanh toán và token phiên\"| P2\n    P2 --\u003e|\"F5 · Đọc trạng thái cửa hàng và giỏ của nhân viên\"| D1\n    D1 --\u003e|\"F6 · Trạng thái mới nhất và revision\"| P3\n    P2 --\u003e|\"F7 · Thao tác đã kiểm tra và hợp lệ\"| P3\n    P3 --\u003e|\"F8 · Ghi trạng thái, giỏ, menu, kho, ca và đơn\"| D1\n    P3 --\u003e|\"F9 · Ghi sổ đơn, thao tác, giao nhận, hoàn tiền và nhật ký\"| D2\n    P3 --\u003e|\"F10 · Cộng điểm một lần cho đơn thành viên\"| D3\n    D3 --\u003e|\"F11 · Hồ sơ, điểm, hạng và lịch sử thành viên\"| P3\n    P2 \u003c--\u003e|\"F12 · Tra cứu và cập nhật hồ sơ VIP\"| D3\n    P2 \u003c--\u003e|\"F13 · Đăng nhập, phiên nhân viên, liên kết màn hình\"| D4\n    D6 --\u003e|\"F14 · Cấp thông tin tài khoản nhận tiền\"| P2\n    P2 --\u003e|\"F15 · Snapshot trạng thái cửa hàng cho trang nhân viên\"| P1\n    P4 --\u003e|\"F16 · Đọc /catalog, /pickup hoặc /display\"| P2\n    P2 --\u003e|\"F17 · Mã màn hình, menu công khai, chip, ETA và đơn\"| P4\n    P2 --\u003e|\"F18 · Lưu hoặc xóa bản xem trước thanh toán\"| D5\n    D5 --\u003e|\"F19 · Bản xem trước còn hạn\"| P4\n    P1 --\u003e|\"F20 · Chuyển snapshot nhận được sang mô hình báo cáo\"| P5\n    P5 --\u003e|\"F21 · Bản chiếu SQLite trong trang trình duyệt\"| D7\n    D7 --\u003e|\"F22 · Tổng hợp doanh số, chi phí, kho và hoàn tiền\"| P5\n    P5 --\u003e|\"F23 · Báo cáo cho giao diện quản lý\"| P1\n    P2 \u003c--\u003e|\"F24 · Đọc biến khởi tạo, kết nối Turso và cấu hình phiên\"| D9\n    P1 --\u003e|\"F25 · Yêu cầu lịch sử mua thành viên\"| P2\n    D2 --\u003e|\"F26 · Sổ đơn để dựng lịch sử mua thành viên\"| P2\n    P2 --\u003e|\"F27 · Lịch sử đơn của thành viên\"| P1\n    P4 --\u003e|\"F28 · Menu, chi tiết món, tổng tiền, QR và trạng thái nhận\"| GUEST\n    GUEST --\u003e|\"F29 · Dữ liệu đăng ký hoặc thông tin khách nói với thu ngân\"| CASHIER\n    GUEST --\u003e|\"F30 · Khách quét mã và chuyển tiền bằng ứng dụng ngân hàng\"| BANK\n    P1 --\u003e|\"F31 · Kết quả thao tác và nội dung toast\"| P6\n    CASHIER --\u003e|\"F32 · Mở trung tâm, lọc nhóm, đánh dấu đã đọc\"| P6\n    P6 --\u003e|\"F33 · Toast, số chưa đọc và lịch sử theo nhóm\"| CASHIER\n    P6 \u003c--\u003e|\"F34 · Đọc/ghi nội dung, loại, nhóm, thời gian và readAt\"| D10"}, {"title": "DFD mức 2 · Lập đơn, thanh toán và hiển thị khách", "source": "sequenceDiagram\n    actor C as Thu ngân\n    participant POS as Giao diện POS\n    participant API as API Vercel\n    participant Shop as Turso cafe_shop\n    participant Display as Turso counter_displays\n    participant Guest as Màn hình khách\n    actor Bank as Ứng dụng ngân hàng\n\n    C-\u003e\u003ePOS: Chọn món và tùy chỉnh theo yêu cầu khách\n    POS-\u003e\u003eAPI: Đọc /payment-account nếu chọn VietQR\n    API--\u003e\u003ePOS: Tài khoản nhận tiền dùng chung\n    POS-\u003e\u003eAPI: Gửi bản xem trước, mã đơn, số tiền và mã dòng món\n    API-\u003e\u003eShop: Đọc lại giỏ và tính tổng hiện tại\n    Shop--\u003e\u003eAPI: Giỏ và revision hiện tại\n    API-\u003e\u003eDisplay: Ghi bản xem trước hợp lệ, hết hạn trong 5 phút\n    Guest-\u003e\u003eAPI: Đọc /display/{mã ghép} định kỳ\n    API-\u003e\u003eShop: Đọc giỏ và kiểm tra revision, tổng tiền\n    API-\u003e\u003eDisplay: Đọc thông tin thanh toán đang chờ\n    API--\u003e\u003eGuest: Món, số lượng, tổng tiền, trạng thái và QR\n    opt Khách chọn chuyển khoản\n        Guest-\u003e\u003eBank: QR có số tiền và nội dung chuyển khoản\n        Bank--\u003e\u003eGuest: Kết quả hiển thị trong ứng dụng ngân hàng\n        C-\u003e\u003ePOS: Đối chiếu và xác nhận thanh toán\n    end\n    opt Khách chọn tiền mặt\n        C-\u003e\u003ePOS: Nhận tiền mặt và xác nhận thanh toán\n    end\n    POS-\u003e\u003eAPI: checkoutActiveCart, tổng dự kiến, chip và operationId\n    API-\u003e\u003eShop: Kiểm tra revision/giỏ rồi ghi đơn và hàng đợi pha chế\n    API-\u003e\u003eAPI: Ghi sổ đơn, sự kiện và điểm VIP nếu có\n    API--\u003e\u003ePOS: Trạng thái lưu thành công và đơn tiếp theo\n    Guest-\u003e\u003eAPI: Đọc trạng thái màn hình theo mã ghép\n    API--\u003e\u003eGuest: Đơn đã ghi nhận, số tiền và trạng thái"}, {"title": "DFD mức 2 · Trung tâm thông báo thu ngân", "source": "flowchart LR\n    CASHIER[\"Thu ngân\"]\n    POS((\"P1 · Ứng dụng nhân viên\"))\n    CENTER((\"P6 · Toast và trung tâm thông báo\"))\n    STORE[(\"D10 · localStorage\u003cbr/\u003etối đa 80 mục\")]\n    OTHER[\"Tab khác cùng origin trên cùng trình duyệt\"]\n\n    CASHIER --\u003e|\"Thao tác bán hàng, quản lý hoặc vận hành\"| POS\n    POS --\u003e|\"showToast: tiêu đề, nội dung, mức độ\"| CENTER\n    CENTER --\u003e|\"Toast tạm thời, nhãn nhóm và nút mở trung tâm\"| CASHIER\n    CASHIER --\u003e|\"Mở lại, lọc đơn/kho/khách/hệ thống, đánh dấu đã đọc\"| CENTER\n    CENTER \u003c--\u003e|\"Lưu và tải tối đa 80 mục cùng readAt\"| STORE\n    STORE --\u003e|\"Sự kiện storage cùng origin\"| OTHER\n    OTHER --\u003e|\"Tải lại trạng thái trung tâm\"| STORE"}, {"title": "Khi kết nối dữ liệu chung", "source": "flowchart LR\n    POS1[\"Thiết bị thu ngân A\"] --\u003e|\"Đọc trạng thái, ghi thao tác\"| API((\"API dùng chung\"))\n    POS2[\"Thiết bị thu ngân B\"] --\u003e|\"Đọc trạng thái, ghi thao tác\"| API\n    KDS[\"Thiết bị pha chế\"] --\u003e|\"Đọc đơn, ghi tiến độ\"| API\n    MGR[\"Thiết bị quản lý\"] --\u003e|\"Đọc và cập nhật vận hành\"| API\n    GUEST[\"Thiết bị màn hình khách\"] --\u003e|\"Đọc mã ghép và snapshot\"| API\n    API --\u003e|\"Commit có điều kiện theo revision\"| TURSO[(\"Turso · SQLite\")]\n    TURSO --\u003e|\"Snapshot và revision mới\"| API\n    API --\u003e|\"Snapshot cập nhật\"| POS1\n    API --\u003e|\"Snapshot cập nhật\"| POS2\n    API --\u003e|\"Đơn và trạng thái bếp\"| KDS\n    API --\u003e|\"Trạng thái và sổ thành viên\"| MGR\n    API --\u003e|\"Thông tin màn hình được phép xem\"| GUEST"}, {"title": "Khi dùng dữ liệu cục bộ", "source": "flowchart LR\n    POS[\"POS trong trình duyệt\"] \u003c--\u003e|\"Đọc và lưu trạng thái\"| SQLITE[(\"D8 · SQLite WASM\")]\n    SQLITE \u003c--\u003e|\"Nhị phân SQLite\"| IDB[(\"IndexedDB · theo hồ sơ trình duyệt\")]\n    POS \u003c--\u003e|\"Báo thay đổi giữa các tab\"| BC1[\"BroadcastChannel\u003cbr/\u003efnb-sql-changes\"]\n    CASHIER[\"Tab bán hàng\"] \u003c--\u003e|\"Giỏ, thanh toán, menu và đơn\"| BC2[\"BroadcastChannel\u003cbr/\u003ecafe-screen-{mã}\" ]\n    BC2 \u003c--\u003e|\"Snapshot chỉ đọc\"| GUEST[\"Tab màn hình khách\"]"}]</script>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
   <script>
     (async function () {
       const status = document.getElementById('status');
       const diagrams = document.getElementById('diagrams');
+      const embeddedBlocks = JSON.parse(document.getElementById('embedded-dfd-data').textContent);
+
+      function parseMarkdown(markdown) {
+        const matches = [...markdown.matchAll(/```mermaid[ \t]*\r?\n([\s\S]*?)\r?\n```/g)];
+        return matches.map((match, index) => {
+          const previousText = markdown.slice(0, match.index);
+          const headings = [...previousText.matchAll(/^#{2,3} +(.+)$/gm)];
+          return { title: headings.at(-1)?.[1] || `Sơ đồ ${index + 1}`, source: match[1] };
+        });
+      }
 
       try {
-        const response = await fetch(new URL('DFD.md', location.href), { cache: 'no-store' });
-        if (!response.ok) throw new Error('Không tải được DFD.md.');
-        if (!window.mermaid) throw new Error('Thư viện hiển thị sơ đồ chưa tải được.');
+        let blocks = [];
+        let usingFallback = location.protocol === 'file:';
 
-        const markdown = await response.text();
-        const blocks = [...markdown.matchAll(/```mermaid[ \t]*\r?\n([\s\S]*?)\r?\n```/g)];
+        if (usingFallback) {
+          blocks = embeddedBlocks;
+        } else {
+          try {
+            const response = await fetch(new URL('DFD.md', location.href), { cache: 'no-store' });
+            if (!response.ok) throw new Error('Không tải được DFD.md.');
+            blocks = parseMarkdown(await response.text());
+          } catch (error) {
+            if (!embeddedBlocks.length) throw error;
+            blocks = embeddedBlocks;
+            usingFallback = true;
+          }
+        }
+
         if (!blocks.length) throw new Error('Chưa tìm thấy sơ đồ Mermaid trong DFD.md.');
+
+        if (!window.mermaid) {
+          for (const block of blocks) {
+            const figure = document.createElement('figure');
+            const caption = document.createElement('figcaption');
+            const source = document.createElement('pre');
+            caption.textContent = block.title;
+            source.textContent = block.source;
+            figure.append(caption, source);
+            diagrams.append(figure);
+          }
+          status.className = 'status error';
+          status.textContent = `${blocks.length} sơ đồ đã tải; thư viện vẽ sơ đồ chưa tải được nên đang hiển thị nội dung Mermaid.`;
+          return;
+        }
 
         window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral' });
 
         for (let index = 0; index < blocks.length; index += 1) {
-          const previousText = markdown.slice(0, blocks[index].index);
-          const headings = [...previousText.matchAll(/^#{2,3} +(.+)$/gm)];
-          const title = headings.at(-1)?.[1] || `Sơ đồ ${index + 1}`;
           const figure = document.createElement('figure');
           const caption = document.createElement('figcaption');
           const diagram = document.createElement('div');
-          caption.textContent = title;
+          caption.textContent = blocks[index].title;
           diagram.className = 'diagram';
           figure.append(caption, diagram);
           diagrams.append(figure);
 
-          const rendered = await window.mermaid.render(`dfd-diagram-${index}`, blocks[index][1]);
+          const rendered = await window.mermaid.render(`dfd-diagram-${index}`, blocks[index].source);
           diagram.innerHTML = rendered.svg;
         }
 
-        status.textContent = `${blocks.length} sơ đồ · DFD mức 0, mức 1 và luồng chi tiết.`;
+        status.textContent = `${blocks.length} sơ đồ · DFD mức 0, mức 1 và luồng chi tiết.${usingFallback ? ' · đang dùng bản nhúng cho file:// hoặc khi không tải được DFD.md.' : ''}`;
       } catch (error) {
         status.className = 'status error';
         status.textContent = `${error.message} Có thể xem sơ đồ trong bản Markdown.`;

@@ -240,3 +240,69 @@
   #itemEditor .editor-choices { gap: 5px; }
   #itemEditor .editor-choices span { font-size: 14px; }
 }
+
+@media (min-width: 801px) {
+  #view-manager.active {
+    --manager-nav-width: 228px;
+    grid-template-columns: var(--manager-nav-width) minmax(0, 1fr);
+    column-gap: 12px;
+    transition: grid-template-columns 180ms ease;
+  }
+  #view-manager.active.manager-nav-collapsed { --manager-nav-width: 82px; }
+
+  #view-manager .backoffice-nav {
+    min-width: 0;
+    margin: 12px 0 12px 12px;
+    padding: 14px 11px;
+    overflow-x: hidden;
+    border: 1px solid rgb(218 235 221 / 16%);
+    border-radius: 18px;
+    background: linear-gradient(155deg, #1b4032, #142f26 78%);
+    box-shadow: 0 12px 30px rgb(19 40 31 / 16%);
+  }
+  #view-manager .backoffice-nav-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 38px;
+  }
+  #view-manager .backoffice-nav-header h2 { min-width: 0; margin: 0; padding: 3px 6px; }
+  #view-manager .manager-nav-toggle {
+    display: grid;
+    flex: 0 0 36px;
+    width: 36px;
+    min-height: 36px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgb(218 235 221 / 25%);
+    border-radius: 11px;
+    color: #edf5e9;
+    background: rgb(255 255 255 / 7%);
+    cursor: pointer;
+  }
+  #view-manager .manager-nav-toggle:hover,
+  #view-manager .manager-nav-toggle:focus-visible { background: #315b47; outline-color: #b5d5b7; }
+  #view-manager .manager-nav-toggle-icon { font-size: 24px; line-height: 1; }
+  #view-manager .backoffice-nav .sub-tabs { gap: 6px; }
+  #view-manager .backoffice-nav .sub-tab-btn { min-width: 0; border-radius: 10px; }
+  #view-manager .backoffice-nav .nav-symbol { flex: 0 0 20px; }
+  #view-manager .manager-tools { border-top-color: rgb(218 235 221 / 24%); }
+  #view-manager .manager-tools summary { display: flex; align-items: center; gap: 8px; list-style: none; }
+  #view-manager .manager-tools summary::-webkit-details-marker { display: none; }
+  #view-manager .manager-tools summary .nav-symbol { width: 20px; text-align: center; }
+
+  #view-manager.manager-nav-collapsed .backoffice-nav { padding-inline: 8px; }
+  #view-manager.manager-nav-collapsed .backoffice-nav-header { justify-content: center; }
+  #view-manager.manager-nav-collapsed .backoffice-nav-header h2,
+  #view-manager.manager-nav-collapsed .manager-nav-label { display: none; }
+  #view-manager.manager-nav-collapsed .backoffice-nav .sub-tab-btn { justify-content: center; gap: 0; padding-inline: 4px; }
+  #view-manager.manager-nav-collapsed .backoffice-nav .nav-symbol,
+  #view-manager.manager-nav-collapsed .manager-tools summary .nav-symbol { flex-basis: 22px; width: 22px; }
+  #view-manager.manager-nav-collapsed .manager-tools summary { justify-content: center; padding-inline: 0; }
+}
+
+@media (max-width: 800px) {
+  #view-manager .manager-nav-toggle { display: none; }
+  #view-manager .backoffice-nav-header { display: none; }
+}

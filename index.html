@@ -14,9 +14,9 @@
     }
   </script>
   <link rel="stylesheet" href="styles.css?v=17" />
-  <link rel="stylesheet" href="workspace.css?v=5" />
+  <link rel="stylesheet" href="workspace.css?v=6" />
   <link rel="stylesheet" href="operations.css?v=16" />
-  <link rel="stylesheet" href="touch-pos.css?v=20" />
+  <link rel="stylesheet" href="touch-pos.css?v=21" />
 </head>
 <body>
   <div class="app-shell">
@@ -442,28 +442,34 @@
            ================================================================== -->
       <section class="role-view" id="view-manager" data-role-view="manager">
         <aside class="sub-nav-bar backoffice-nav">
-          <h2>Quản lý cửa hàng</h2>
-          <nav class="sub-tabs" aria-label="Quản lý cửa hàng">
-            <button type="button" class="sub-tab-btn active" data-mgr-tab="dashboard" onclick="window.switchManagerTab && window.switchManagerTab('dashboard')">
-              <span class="nav-symbol" aria-hidden="true">▦</span><span>Tổng quan</span>
+          <header class="backoffice-nav-header">
+            <h2>Quản lý cửa hàng</h2>
+            <button type="button" class="manager-nav-toggle" id="managerNavToggle"
+              aria-controls="managerNavItems" aria-expanded="true" aria-label="Thu gọn menu quản lý" title="Thu gọn menu quản lý">
+              <span class="manager-nav-toggle-icon" aria-hidden="true">‹</span>
             </button>
-            <button type="button" class="sub-tab-btn" data-mgr-tab="catalog" onclick="window.switchManagerTab('catalog')">
-              <span class="nav-symbol" aria-hidden="true">▤</span><span>Thực đơn &amp; ưu đãi</span>
+          </header>
+          <nav class="sub-tabs" id="managerNavItems" aria-label="Quản lý cửa hàng">
+            <button type="button" class="sub-tab-btn active" data-mgr-tab="dashboard" aria-label="Tổng quan" title="Tổng quan" onclick="window.switchManagerTab && window.switchManagerTab('dashboard')">
+              <span class="nav-symbol" aria-hidden="true">▦</span><span class="manager-nav-label">Tổng quan</span>
             </button>
-            <button type="button" class="sub-tab-btn" data-mgr-tab="inventory" onclick="window.switchManagerTab && window.switchManagerTab('inventory')">
-              <span class="nav-symbol" aria-hidden="true">▤</span><span>Kho</span>
+            <button type="button" class="sub-tab-btn" data-mgr-tab="catalog" aria-label="Thực đơn và ưu đãi" title="Thực đơn và ưu đãi" onclick="window.switchManagerTab('catalog')">
+              <span class="nav-symbol" aria-hidden="true">▤</span><span class="manager-nav-label">Thực đơn &amp; ưu đãi</span>
             </button>
-            <button type="button" class="sub-tab-btn" data-mgr-tab="pnl" onclick="window.switchManagerTab && window.switchManagerTab('pnl')">
-              <span class="nav-symbol" aria-hidden="true">▥</span><span>Báo cáo</span>
+            <button type="button" class="sub-tab-btn" data-mgr-tab="inventory" aria-label="Kho" title="Kho" onclick="window.switchManagerTab && window.switchManagerTab('inventory')">
+              <span class="nav-symbol" aria-hidden="true">▤</span><span class="manager-nav-label">Kho</span>
             </button>
-            <button type="button" class="sub-tab-btn" data-mgr-tab="general" onclick="window.switchManagerTab('general')">
-              <span class="nav-symbol" aria-hidden="true">⚙</span><span>Cài đặt cửa hàng</span>
+            <button type="button" class="sub-tab-btn" data-mgr-tab="pnl" aria-label="Báo cáo" title="Báo cáo" onclick="window.switchManagerTab && window.switchManagerTab('pnl')">
+              <span class="nav-symbol" aria-hidden="true">▥</span><span class="manager-nav-label">Báo cáo</span>
+            </button>
+            <button type="button" class="sub-tab-btn" data-mgr-tab="general" aria-label="Cài đặt cửa hàng" title="Cài đặt cửa hàng" onclick="window.switchManagerTab('general')">
+              <span class="nav-symbol" aria-hidden="true">⚙</span><span class="manager-nav-label">Cài đặt cửa hàng</span>
             </button>
           </nav>
           <details class="manager-tools">
-            <summary>Thêm công cụ kho</summary>
-            <button type="button" class="sub-tab-btn" data-mgr-tab="market-bom" onclick="window.switchManagerTab && window.switchManagerTab('market-bom')">
-              <span class="nav-symbol" aria-hidden="true">◈</span><span>Giá &amp; định lượng</span>
+            <summary aria-label="Thêm công cụ kho" title="Thêm công cụ kho"><span class="nav-symbol" aria-hidden="true">◈</span><span class="manager-nav-label">Thêm công cụ kho</span></summary>
+            <button type="button" class="sub-tab-btn" data-mgr-tab="market-bom" aria-label="Giá và định lượng" title="Giá và định lượng" onclick="window.switchManagerTab && window.switchManagerTab('market-bom')">
+              <span class="nav-symbol" aria-hidden="true">◈</span><span class="manager-nav-label">Giá &amp; định lượng</span>
               <span class="status-pill danger" id="mgrPriceCreepBadge">2 Cảnh báo giá</span>
             </button>
           </details>
@@ -932,6 +938,6 @@
   <script src="counter-view.js?v=16"></script>
   <script src="operations.js?v=23"></script>
   <script src="cloud-store.js?v=22"></script>
-  <script src="app.js?v=23"></script>
+  <script src="app.js?v=24"></script>
 </body>
 </html>
