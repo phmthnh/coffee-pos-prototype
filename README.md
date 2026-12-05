@@ -2,6 +2,10 @@
 
 Prototype bán hàng tại quầy, pha chế, nhận đồ bằng chip rung và quản lý dành cho vòng kiểm thử trước khi làm ứng dụng. [Mở bản GitHub Pages](https://phmthnh.github.io/coffee-pos-prototype/).
 
+## Kiến trúc và luồng dữ liệu
+
+[Mở DFD trên GitHub Pages](https://phmthnh.github.io/coffee-pos-prototype/data-flow.html) để xem sơ đồ trực quan. [Đọc hoặc tải bản Markdown](DFD.md) để tra cứu luồng chi tiết, kho dữ liệu và mã nguồn đối chiếu.
+
 ## Chạy và kiểm thử
 
 - Chạy ở máy phát triển với `python -m http.server 8765 --bind 127.0.0.1` rồi mở [bản cục bộ](http://127.0.0.1:8765/). Trang và WebAssembly được phục vụ qua HTTP.
