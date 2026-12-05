@@ -150,7 +150,7 @@
     actions.enter(actor.role);
   }
 
-  function openLogin() {
+  function openLogin(message = 'Dùng tài khoản được quản trị viên cấp.') {
     if (actor) {
       actions.modal('Phiên làm việc', '<p>' + actions.escape(actor.username) + ' · ' + roleLabels[actor.role] + '</p>',
         '<button class="btn-touch btn-outline" type="button" id="logoutCloud">Đăng xuất</button>');
@@ -162,6 +162,7 @@
       };
       return;
     }
+    $('staffLoginInfo').textContent = message;
     $('staffLogin').showModal();
   }
 

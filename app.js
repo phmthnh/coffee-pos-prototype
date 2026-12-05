@@ -276,7 +276,14 @@
     }
   };
 
+  function canPairCustomerScreen() {
+    if (window.CafeCloud.isActive()) return true;
+    window.openStaffLogin('Đăng nhập bằng tài khoản thu ngân hoặc quản lý để ghép màn hình khách với quầy.');
+    return false;
+  }
+
   window.openDualWindow = async function () {
+    if (!canPairCustomerScreen()) return;
     const screen = window.open('', 'quay-ca-phe-customer');
     if (!screen) return showToast('Trình duyệt đã chặn cửa sổ', 'Cho phép mở cửa sổ để hiển thị màn hình quầy.', 'warning');
     try {
@@ -289,10 +296,7 @@
   };
 
   window.copyGuestScreen = async function () {
-    if (!window.CafeCloud.isActive()) {
-      showToast('Cần đăng nhập để ghép quầy', 'Đăng nhập bằng tài khoản thu ngân hoặc quản lý.', 'warning');
-      return;
-    }
+    if (!canPairCustomerScreen()) return;
     try {
       await navigator.clipboard.writeText(await operations.counterUrl());
       showToast('Đã sao chép link màn hình khách', 'Mở link trên máy hoặc máy tính bảng tại quầy.', 'success');

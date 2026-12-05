@@ -473,8 +473,9 @@
     }
 
     async function counterUrl() {
+      if (!connected()) throw new Error('Đăng nhập ở máy bán hàng để ghép màn hình khách.');
       const url = new URL('customer.html', location.href);
-      if (connected()) url.searchParams.set('screen', await ensureScreen());
+      url.searchParams.set('screen', await ensureScreen());
       return url.href;
     }
 

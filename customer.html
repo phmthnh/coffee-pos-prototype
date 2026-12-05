@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="operations.css?v=17">
   <script defer src="vendor/qrcode.js"></script>
   <script defer src="counter-view.js?v=16"></script>
-  <script defer src="customer-screen.js?v=17"></script>
+  <script defer src="customer-screen.js?v=18"></script>
 </head>
 <body class="customer-screen">
   <main class="customer-page customer-menu-page" id="customerMenuPage">
@@ -20,7 +20,7 @@
         <h1 id="customerBrand">Quầy Cà Phê</h1>
         <p id="customerTagline">Cà phê, trà và bánh tại quầy.</p>
       </div>
-      <a class="customer-route customer-order-jump" href="#customerBasket">Xem đơn và tổng tiền</a>
+      <a class="customer-route customer-order-jump" href="#customerBasket">Thông tin đơn tại quầy</a>
     </header>
     <div class="customer-order-layout">
       <section class="customer-catalog-pane" aria-label="Thực đơn">
@@ -44,12 +44,12 @@
           <h2 id="customerOrderHeading">Đơn của bạn</h2>
           <p id="customerOrderState" role="status"></p>
         </header>
-        <div class="customer-order-scroll">
+        <div class="customer-order-scroll" id="customerLiveOrder" hidden>
           <div class="customer-order-columns"><span>Món</span><span>SL</span><span>Thành tiền</span></div>
           <div id="customerOrderItems"></div>
           <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
         </div>
-        <footer class="customer-price-footer">
+        <footer class="customer-price-footer" id="customerLivePrice" hidden>
           <dl id="customerPriceBreakdown"></dl>
           <div class="customer-total"><span id="customerTotalLabel">Tổng thanh toán</span><strong id="customerOrderTotal">0đ</strong></div>
         </footer>

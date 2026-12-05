@@ -12,6 +12,7 @@
   const endpoint = local ? 'http://127.0.0.1:8791' : 'https://coffee-pos-shared-sql.vercel.app';
   const code = new URLSearchParams(location.search).get('screen') || '';
   const screen = /^[A-Za-z0-9_-]{20,80}$/.test(code) ? code : '';
+  const unpairedMessage = 'Hãy mở màn hình khách từ máy thu ngân để xem đơn trực tiếp.';
   const labels = { coffee:'Cà phê', tea:'Trà', freeze:'Đá xay', bakery:'Bánh' };
   const ice = { NORMAL:'Đá thường', LESS:'Ít đá', NONE:'Không đá', SEPARATE:'Đá riêng' };
   const descriptions = {
@@ -210,6 +211,8 @@
   }
 
   function showCounter(display, message, connected) {
+    $('customerLiveOrder').hidden = !connected;
+    $('customerLivePrice').hidden = !connected;
     const next = connected && !display;
     if (next !== mayPromote) {
       mayPromote = next;
@@ -319,7 +322,7 @@
       const openingPayment = phase !== 'PENDING' && reply.display?.phase === 'PENDING';
       phase = reply.display?.phase;
       showCounter(reply.paired ? reply.display : null, reply.paired
-        ? 'Đơn sẽ hiển thị khi thu ngân chọn món.' : 'Màn hình chưa ghép. Hãy mở lại liên kết do quầy cung cấp.', reply.paired);
+        ? 'Đơn sẽ hiển thị khi thu ngân chọn món.' : 'Màn hình chưa ghép. ' + unpairedMessage, reply.paired);
       if (dialog.open && openingPayment) dialog.close();
       if (openingPayment && matchMedia('(max-width: 680px)').matches) {
         $('customerBasket').scrollIntoView({ block:'start', behavior:'smooth' });
@@ -332,7 +335,7 @@
     }
   }
 
-  renderOrder(null, screen ? 'Đang kết nối với quầy…' : 'Xem thực đơn và báo thu ngân món bạn chọn.');
+  renderOrder(null, screen ? 'Đang kết nối với quầy…' : `${code ? 'Mã ghép quầy không hợp lệ.' : 'Bạn đang xem thực đơn.'} ${unpairedMessage}`);
   loadCatalog();
   if (screen) refreshDisplay();
 })();

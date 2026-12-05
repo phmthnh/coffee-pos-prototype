@@ -197,15 +197,28 @@ test('UI: tìm realtime, ghi chú, lưu tạm và giữ giỏ khi mất kết n�
 
 test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và giao hàng', async t => {
   const { account, admin, call, op, ready, state, visit } = await browserFixture(t);
-  const { token } = await account('CASHIER');
+  const { username, password, token } = await account('CASHIER');
   await op(admin, 'saveStoreSettings', [{ storeName: 'Quầy Cà Phê QA', branchName: 'Chi nhánh QA', bankBin: '970418',
     bankAccount: '111222333', bankOwner: 'QA TEST ACCOUNT', bankName: 'BIDV' }]);
   await op(admin, 'saveOffer', [{ code: 'QA7000', title: 'Ưu đãi QA', type: 'FIXED', value: 7000, minOrder: 0 }, null]);
   const { member } = await call('/members', { token: admin, body: { phone: '0900000036', name: 'Khách QA riêng', tier: 'GOLD' }, status: 201 });
   const { screen } = await call('/counter-screen', { token, body: {} });
-  const { page: pos, errors: posErrors } = await visit('/', { token });
+  const { page: pos, errors: posErrors } = await visit('/');
+  const login = pos.locator('#staffLogin');
+  await login.getByRole('button', { name:'Dùng dữ liệu mẫu' }).click();
+  const openCustomer = pos.getByRole('button', { name:'Mở màn hình khách', exact:true });
+  await openCustomer.click();
+  await login.getByText(/để ghép màn hình khách với quầy/).waitFor();
+  assert.equal(pos.context().pages().length, 1);
+  await login.getByRole('button', { name:'Dùng dữ liệu mẫu' }).click();
+  await pos.getByRole('button', { name:'Sao chép link màn hình khách' }).click();
+  await login.getByText(/để ghép màn hình khách với quầy/).waitFor();
+  await login.locator('[name=username]').fill(username);
+  await login.locator('[name=password]').fill(password);
+  await login.getByRole('button', { name:'Vào hệ thống' }).click();
+  await pos.waitForFunction(() => CafeCloud.isActive());
   const opened = pos.waitForEvent('popup');
-  await pos.getByRole('button', { name:'Mở màn hình khách', exact:true }).click();
+  await openCustomer.click();
   const popup = await opened;
   await popup.waitForURL(`**/customer.html?screen=${screen}`);
   await popup.locator('.customer-menu-item').first().waitFor();
@@ -246,6 +259,8 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   await breakdown.getByText('Khuyến mãi · QA7000', { exact: true }).waitFor();
   assert.match(await breakdown.textContent(), /39\.000.*−7\.000.*−1\.950/s);
   assert.equal((await total.textContent()).trim(), '30.050đ');
+  await guest.reload();
+  await basket.getByText('30.050đ', { exact:true }).waitFor();
   const tea = guest.locator('#customerCategories').getByRole('button', { name: 'Trà', exact: true });
   await tea.click();
   await menu.getByText('Trà Đào Cam Sả', { exact: false }).waitFor();
@@ -297,8 +312,11 @@ test('UI: menu giới thiệu vừa điện thoại và liên kết cũ chuyển
   const { visit } = await browserFixture(t);
   const { page: mobile } = await visit('/?role=customer&view=guest&live=1', { width: 420 });
   await mobile.locator('.customer-menu-item').first().waitFor();
-  await mobile.getByRole('link', { name: 'Xem đơn và tổng tiền' }).click();
-  await mobile.locator('#customerBasket').getByRole('heading', { name: 'Đơn của bạn' }).waitFor();
+  await mobile.getByRole('link', { name:'Thông tin đơn tại quầy' }).click();
+  const basket = mobile.locator('#customerBasket');
+  await basket.getByText(/đang xem thực đơn.*máy thu ngân/).waitFor();
+  assert.equal(await basket.locator('#customerLivePrice').isVisible(), false);
+  assert.equal(await basket.locator('#customerLiveOrder').isVisible(), false);
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   const { page: demo, errors } = await visit('/?role=customer', { width: 980 });
   await demo.waitForURL('**/customer.html');
