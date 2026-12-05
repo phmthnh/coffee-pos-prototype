@@ -24,6 +24,8 @@
     qrSelectedCategory: 'ALL',    // 'ALL' | 'COFFEE' | 'TEA' | 'FREEZE' | 'PASTRY'
     searchQuery: '',
     historyPage: 0,
+    ledgerPage: 0,
+    auditPage: 0,
     selectedCartUid: null,
     editor: null,
     pendingPinCallback: null,
@@ -382,6 +384,11 @@
   }
 
   function renderStaffView() {
+    if (window.CafeCloud.actor()?.role === 'BARISTA') {
+      operations.renderPickup();
+      renderKdsWorkspace();
+      return;
+    }
     renderPosCategoriesAndMenu();
     renderPosActiveCart();
     operations.renderPickup();
@@ -1676,30 +1683,34 @@
   // 8. ROLE 3: STORE MANAGER (DASHBOARD, MARKET PRICE & BOM, INVENTORY AvT, PAYROLL, 11-LINE P&L)
   // ============================================================================
   function renderManagerView() {
-    renderManagerDashboard();
-    if (uiState.activeManagerTab === 'catalog') operations.renderCatalog();
-    renderMarketPriceAndBomPanel();
-    renderInventoryAvtPanel();
-    renderPayrollPanel();
-    window.renderPnlStatement();
-    renderSalesLedger();
+    switch (uiState.activeManagerTab) {
+      case 'dashboard': renderManagerDashboard(); break;
+      case 'catalog': operations.renderCatalog(); break;
+      case 'market-bom': renderMarketPriceAndBomPanel(); break;
+      case 'inventory': renderInventoryAvtPanel(); break;
+      case 'payroll': renderPayrollPanel(); break;
+      case 'pnl':
+        renderSalesLedger();
+        if ($('pnlScenario').open) window.renderPnlStatement();
+        break;
+    }
   }
 
   function renderManagerDashboard() {
-    const { totals, orders } = window.FnBSQL.report();
+    const { totals, orders, channels: channelStats } = window.FnBSQL.dashboard();
     $('dashboardSales').innerHTML = [
       ['Thực thu sau hoàn', formatVND(totals.net_collected)],
       ['Đơn đã ghi nhận', totals.orders],
       ['Món đã bán', totals.items],
-      ['Giá vốn WAC', formatVND(totals.accounting_cogs)]
+      ['Giá vốn WAC', formatVND(totals.net_accounting_cogs)]
     ].map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join('');
     const channels = window.FnBDB.getState().modifiers.channels.map(channel => {
-      const sales = orders.filter(order => order.channel === channel.code);
+      const sales = channelStats.find(row => row.channel === channel.code);
       return {
         name: channel.label.split(' (')[0],
-        count: sales.length,
-        total: sales.reduce((sum, order) => sum + (order.refunded_at ? 0 : order.total), 0),
-        fees: sales.reduce((sum, order) => sum + order.channel_fee, 0)
+        count: sales?.count || 0,
+        total: sales?.total || 0,
+        fees: sales?.fees || 0
       };
     });
     const max = Math.max(1, ...channels.map(channel => channel.total));
@@ -1846,8 +1857,9 @@
           '<label>Mã phiếu hoặc nhà cung cấp<input type="text" id="poReference" class="search-input" placeholder="Ví dụ: PO-102"></label>' +
         '</div>',
         '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Hủy</button>' +
-        '<button type="button" class="btn-touch btn-primary" onclick="window.confirmCreatePoReceipt()">✓ Nhập Kho &amp; Tính Lại WAC</button>'
+        '<button id="confirmPoReceipt" type="button" class="btn-touch btn-primary" onclick="window.confirmCreatePoReceipt()">Nhập kho và tính lại WAC</button>'
       );
+      $('poRawSelect').dataset.receiptId = crypto.randomUUID();
     }, 'MANAGER');
   };
 
@@ -1861,7 +1873,9 @@
   };
 
   window.confirmCreatePoReceipt = async function () {
-    const rawId = $('poRawSelect') ? $('poRawSelect').value : '';
+    const button = $('confirmPoReceipt');
+    if (!button || button.disabled) return;
+    const { value:rawId, dataset:{ receiptId } } = $('poRawSelect');
     const qty = parsePositiveNumberStrict($('poQtyInput') ? $('poQtyInput').value : '', false);
     const price = parsePositiveNumberStrict($('poUnitPriceInput') ? $('poUnitPriceInput').value : '', false);
 
@@ -1873,21 +1887,23 @@
     const beforeRaw = st.rawMaterials.find(function (r) { return r.id === rawId; });
     const oldWac = beforeRaw ? beforeRaw.movingWeightedAvgCost : 0;
 
-    const updated = window.FnBDB.createPurchaseOrderReceipt({
-      rawId: rawId,
-      qty: qty,
-      unitPrice: price,
-      reference: $('poReference').value.trim()
-    });
-    if (!updated) {
-      showToast('Phiếu nhập chưa hợp lệ', 'Kiểm tra số lượng và giá nhập.', 'warning');
-      return;
-    }
-    try { await window.FnBSQL.flush(); } catch { return; }
-    window.closeModal('dynamicActionModal');
-    showToast('Đã lưu phiếu nhập kho',
-      updated.name + ' · ' + qty + ' ' + updated.stockUnit + ' · WAC ' + formatVND(updated.movingWeightedAvgCost) +
-      ' (trước đó ' + formatVND(oldWac) + ')', 'success');
+    button.disabled = true;
+    try {
+      const updated = window.FnBDB.createPurchaseOrderReceipt({
+        rawId, qty, unitPrice: price, reference: $('poReference').value.trim(), receiptId
+      });
+      if (!updated) {
+        showToast('Phiếu nhập chưa hợp lệ', 'Kiểm tra số lượng, giá nhập và mã phiếu.', 'warning');
+        return;
+      }
+      await window.FnBSQL.flush();
+      if (button.isConnected) window.closeModal('dynamicActionModal');
+      const saved = window.FnBDB.getState().rawMaterials.find(raw => raw.id === rawId);
+      showToast('Đã lưu phiếu nhập kho',
+        saved.name + ' · ' + qty + ' ' + saved.stockUnit + ' · WAC ' + formatVND(saved.movingWeightedAvgCost) +
+        ' (trước đó ' + formatVND(oldWac) + ')', 'success');
+    } catch { /* The persistence layer reports failures. */ }
+    finally { button.disabled = false; }
   };
 
   window.renderBomRecipeBreakdown = function () {
@@ -1941,10 +1957,61 @@
     }).join('');
   };
 
+  window.editCatalogRecipe = function () {
+    const { menuItems, rawMaterials } = window.FnBDB.getState();
+    const product = menuItems.find(item => item.id === $('bomProductSelect').value);
+    if (!product) return;
+    const original = structuredClone(product.bomBaseM);
+    const options = rawMaterials.map(raw =>
+      '<option value="' + escapeHtml(raw.id) + '">' + escapeHtml(raw.name + ' · ' + raw.recipeUnit) + '</option>').join('');
+    openDynamicModal('Công thức cỡ M · ' + product.name, `<form id="bomRecipeForm" class="ops-form modal-ops-form">
+      <p class="form-note">Định lượng tính theo đơn vị ghi cạnh nguyên liệu. Bao bì và topping được tính theo kênh bán.</p>
+      <div class="form-note" id="bomRecipeRows"></div>
+      <button id="bomAddLine" type="button" class="util-btn">Thêm nguyên liệu</button><output aria-live="polite"></output>
+      </form>`, '<button id="bomSaveRecipe" type="submit" form="bomRecipeForm" class="btn-touch btn-primary">Lưu công thức</button>');
+    function addRow(line) {
+      const group = document.createElement('fieldset');
+      group.className = 'erp-card-actions bom-recipe-line';
+      group.innerHTML = `<label>Nguyên liệu<select name="rawId">${options}</select></label>
+        <label>Định lượng<input name="qty" type="number" required min="0.01" max="100000" step="0.01"></label>
+        <label><input name="sugar" type="checkbox"> Theo mức đường của đơn</label>
+        <button type="button" class="util-btn">Bỏ dòng</button>`;
+      if (line) {
+        group.querySelector('select').value = line.rawId;
+        group.querySelector('[name=qty]').value = line.qty;
+        group.querySelector('[name=sugar]').checked = Boolean(line.isSugarAdjustable);
+      }
+      group.querySelector('button').onclick = () => group.remove();
+      $('bomRecipeRows').append(group);
+    }
+    original.forEach(addRow);
+    $('bomAddLine').onclick = () => addRow();
+    $('bomRecipeForm').onsubmit = async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const button = $('bomSaveRecipe');
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        const entries = Array.from(form.querySelectorAll('fieldset'), row => ({
+          rawId:row.querySelector('select').value, qty:row.querySelector('[name=qty]').valueAsNumber,
+          isSugarAdjustable:row.querySelector('[name=sugar]').checked
+        }));
+        if (!window.FnBDB.updateCatalogRecipe(product.id, original, entries)) {
+          throw new Error('Kiểm tra định lượng, nguyên liệu trùng hoặc công thức vừa đổi trên máy khác.');
+        }
+        await window.FnBSQL.flush();
+        if (button.isConnected) window.closeModal('dynamicActionModal');
+        showToast('Đã lưu định lượng', product.name, 'success');
+      } catch (error) { form.querySelector('output').textContent = error.message; }
+      finally { button.disabled = false; }
+    };
+  };
+
   function renderInventoryAvtPanel() {
     const inv = window.FnBDB.getInventoryAndMarketAnalysis();
     const body = $('inventoryAvtTableBody');
-    if (!body) return;
+    if (!body || body.contains(document.activeElement) && document.activeElement.matches('[data-stock-count]')) return;
 
     body.innerHTML = filterIngredients(inv.items, 'stockFilter').map(function (r) {
       const statusPill = r.isLowStock
@@ -1963,14 +2030,15 @@
           '<td class="mono" style="color:var(--status-info); font-weight:700;">-' + r.theoreticalUsed + ' ' + escapeHtml(r.stockUnit) + '</td>' +
           '<td class="mono">' + r.theoreticalEnding + ' ' + escapeHtml(r.stockUnit) + '</td>' +
           '<td>' +
-            '<input type="number" min="0" step="0.000001" class="market-price-input mono" style="width:95px;" value="' + r.actualPhysicalCount + '" ' +
-              'onchange="window.onPhysicalStocktakeChange(\'' + escapeHtml(r.id) + '\', this.value)" /> ' +
+            '<input type="number" min="0" step="0.000001" data-stock-count class="market-price-input mono" style="width:95px;" value="' + r.actualPhysicalCount + '" ' +
+              'aria-label="Tồn đếm ' + escapeHtml(r.name) + '" onchange="window.onPhysicalStocktakeChange(\'' + escapeHtml(r.id) + '\', this)" /> ' +
             '<span style="font-size:11px;">' + escapeHtml(r.stockUnit) + '</span>' +
           '</td>' +
           '<td class="mono" style="color:' + (r.unexplainedVarianceQty < 0 ? 'var(--status-danger)' : 'var(--status-success)') + '; font-weight:700;">' +
             r.unexplainedVarianceQty + ' ' + escapeHtml(r.stockUnit) + ' (' + formatVND(r.shrinkageCostAcc) + ')' +
           '</td>' +
-          '<td>' + statusPill + '</td>' +
+          '<td>' + statusPill + (r.unexplainedVarianceQty
+            ? '<br><button type="button" class="util-btn" onclick="window.openStocktakeReconciliation(\'' + escapeHtml(r.id) + '\')">Cân đối sổ</button>' : '') + '</td>' +
         '</tr>'
       );
     }).join('');
@@ -2001,22 +2069,57 @@
     };
   };
 
-  window.onPhysicalStocktakeChange = async function (rawId, newActualVal) {
-    const parsed = parsePositiveNumberStrict(newActualVal, true);
+  window.openStocktakeReconciliation = function (id) {
+    const raw = window.FnBDB.getInventoryAndMarketAnalysis().items.find(row => row.id === id);
+    if (!raw?.unexplainedVarianceQty) return;
+    openDynamicModal('Cân đối sổ kho · ' + raw.name, `<form id="stockReconciliation" class="ops-form modal-ops-form">
+      <p class="form-note">Tồn sổ ${raw.theoreticalEnding} ${escapeHtml(raw.stockUnit)} · Tồn đếm ${raw.actualPhysicalCount} ${escapeHtml(raw.stockUnit)}.
+      Xác nhận để ghi chênh lệch vào sổ kho.</p>
+      <label class="form-note">Lý do điều chỉnh<input name="reason" required minlength="3" maxlength="160"></label><output aria-live="polite"></output>
+      </form>`, '<button id="stockReconciliationSubmit" type="submit" form="stockReconciliation" class="btn-touch btn-primary">Ghi điều chỉnh</button>');
+    $('stockReconciliation').onsubmit = async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const button = $('stockReconciliationSubmit');
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        if (!window.FnBDB.reconcileStocktake(id, { book:Math.round(raw.theoreticalEnding * 1e6),
+          counted:Math.round(raw.actualPhysicalCount * 1e6) }, form.elements.reason.value)) {
+          throw new Error('Số tồn đã đổi hoặc thiếu lý do. Mở lại phiếu và kiểm tra số tồn.');
+        }
+        await window.FnBSQL.flush();
+        if (button.isConnected) window.closeModal('dynamicActionModal');
+        showToast('Đã cân đối sổ kho', raw.name, 'success');
+      } catch (error) { form.querySelector('output').textContent = error.message; }
+      finally { button.disabled = false; }
+    };
+  };
+
+  window.onPhysicalStocktakeChange = async function (rawId, input) {
+    const parsed = parsePositiveNumberStrict(input.value, true);
     if (parsed === null) {
       showToast('Số lượng kiểm kê không hợp lệ!', 'Không được xóa trắng, nhập chữ hoặc số âm. Đã khôi phục số tồn thực tế cũ.', 'danger');
-      renderInventoryAvtPanel();
+      input.value = input.defaultValue;
       return;
     }
     const updated = window.FnBDB.recordInventoryWasteOrStocktake({
       rawId: rawId,
       actualPhysicalCount: parsed,
+      expectedCount: Number(input.defaultValue),
       reason: 'Kiểm kê thực tế trên bảng Quản lý Kho'
     });
-    if (updated) {
-      try { await window.FnBSQL.flush(); } catch { return; }
-      showToast('Đã cập nhật tồn thực tế', 'Chênh lệch hao hụt (AvT Variance) của ' + updated.name + ' đã tự động kết chuyển vào Dòng số 5 của Báo cáo P&L.', 'info');
+    const current = () => window.FnBDB.getState().rawMaterials.find(raw => raw.id === rawId).actualPhysicalCount;
+    if (!updated) {
+      input.defaultValue = input.value = current();
+      showToast('Tồn thực tế vừa thay đổi', 'Kiểm tra số tồn mới trước khi nhập lại.', 'warning');
+      return;
     }
+    try {
+      await window.FnBSQL.flush();
+      input.defaultValue = input.value = current();
+      showToast('Đã cập nhật tồn thực tế', updated.name, 'success');
+    } catch { input.defaultValue = input.value = current(); }
   };
 
   // Fixed MED-05 / BUG-12: Interactive Modal for Waste/Spoilage
@@ -2035,13 +2138,17 @@
           '<input type="number" min="0.1" step="0.5" id="wasteQtyInput" class="search-input mono" style="padding:0 10px; margin-top:4px;" value="2" /></div>' +
         '<div><label style="font-size:12px; font-weight:700;">Lý do xuất hủy (Lưu Audit Log):</label>' +
           '<input type="text" id="wasteReasonInput" class="search-input" style="padding:0 10px; margin-top:4px;" value="Hủy nguyên liệu mở nắp hết hạn cuối ca SOP" /></div>' +
+        '<output id="wasteStatus" aria-live="polite"></output>' +
       '</div>',
       '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Hủy</button>' +
-      '<button type="button" class="btn-touch btn-primary" onclick="window.confirmWasteSpoilage()">✓ Ghi Nhận Hao Hụt Vào P&amp;L</button>'
+        '<button id="confirmWaste" type="button" class="btn-touch btn-primary" onclick="window.confirmWasteSpoilage()">Ghi nhận xuất hủy</button>'
     );
   };
 
-  window.confirmWasteSpoilage = function () {
+  window.confirmWasteSpoilage = async function () {
+    const button = $('confirmWaste');
+    if (!button || button.disabled) return;
+    $('wasteStatus').textContent = '';
     const rawId = $('wasteRawSelect') ? $('wasteRawSelect').value : '';
     const qty = parsePositiveNumberStrict($('wasteQtyInput') ? $('wasteQtyInput').value : '', false);
     const reason = $('wasteReasonInput') ? $('wasteReasonInput').value.trim() : '';
@@ -2058,10 +2165,13 @@
       showToast('Không thể xuất hủy', 'Số lượng vượt tồn kho hoặc không hợp lệ.', 'warning');
       return;
     }
-    window.closeModal('dynamicActionModal');
-    if (updated) {
-      showToast('Đã ghi nhận Phiếu xuất hủy nguyên liệu!', 'Đã trừ ' + qty + ' ' + updated.stockUnit + ' ' + updated.name + ' vào Hao hụt định mức và cập nhật tức thì vào Báo cáo P&L.', 'warning');
-    }
+    button.disabled = true;
+    try {
+      await window.FnBSQL.flush();
+      if (button.isConnected) window.closeModal('dynamicActionModal');
+      showToast('Đã ghi nhận xuất hủy', 'Đã trừ ' + qty + ' ' + updated.stockUnit + ' ' + updated.name, 'success');
+    } catch (error) { if (button.isConnected) $('wasteStatus').textContent = error.message; }
+    finally { button.disabled = false; }
   };
 
   function renderPayrollPanel() {
@@ -2119,50 +2229,73 @@
           '<input type="number" min="50000" step="100000" id="kpiBonusAmountInput" class="search-input mono" style="padding:0 10px; margin-top:4px;" value="1000000" /></div>' +
       '</div>',
       '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Hủy</button>' +
-      '<button type="button" class="btn-touch btn-success" onclick="window.confirmKpiBonus()">✓ Cộng Thưởng &amp; Cập Nhật P&amp;L</button>'
+        '<button id="confirmKpiBonus" type="button" class="btn-touch btn-success" onclick="window.confirmKpiBonus()">Cộng thưởng</button>'
     );
   };
 
-  window.confirmKpiBonus = function () {
+  window.confirmKpiBonus = async function () {
+    const button = $('confirmKpiBonus');
+    if (!button || button.disabled) return;
     const empId = $('kpiStaffSelect') ? $('kpiStaffSelect').value : '';
     const amount = parsePositiveNumberStrict($('kpiBonusAmountInput') ? $('kpiBonusAmountInput').value : '', false);
-    if (amount === null) {
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
       showToast('Số tiền thưởng không hợp lệ!', 'Vui lòng nhập số dương > 0.', 'danger');
       return;
     }
     const st = window.FnBDB.getState();
     const target = st.staffPayroll.find(function (e) { return e.id === empId; });
     if (!target) return;
-    window.FnBDB.updateStaffPayroll(target.id, { kpiBonus: (target.kpiBonus || 0) + Math.round(amount) });
-    window.closeModal('dynamicActionModal');
-    showToast('Đã cộng Thưởng nóng KPI Doanh số!', 'Đã cộng +' + formatVND(amount) + ' cho ' + target.name + ' -> Quỹ lương nhân sự & Báo cáo P&L đã tự động cập nhật.', 'success');
+    button.disabled = true;
+    try {
+      if (!window.FnBDB.incrementStaffBonus(target.id, amount)) {
+        showToast('Số tiền thưởng không hợp lệ', 'Kiểm tra số tiền và nhân viên.', 'warning');
+        return;
+      }
+      await window.FnBSQL.flush();
+      if (button.isConnected) window.closeModal('dynamicActionModal');
+      showToast('Đã cộng thưởng KPI', formatVND(amount) + ' · ' + target.name, 'success');
+    } catch { /* Keep the form open when the server rejects the change. */ }
+    finally { button.disabled = false; }
   };
 
-  function filteredLedger() {
+  const ledgerPageSize = 50;
+  const auditPageSize = 25;
+
+  function filteredLedger(limit, offset = 0) {
     const from = $('ledgerFrom').value;
     const to = $('ledgerTo').value;
     if (from && to && from > to) return null;
-    return window.FnBSQL.report(from, to, $('ledgerChannel').value);
+    return window.FnBSQL.report(from, to, $('ledgerChannel').value, limit, offset);
   }
 
   function renderSalesLedger() {
-    const report = filteredLedger();
+    let report = filteredLedger(ledgerPageSize, uiState.ledgerPage * ledgerPageSize);
     const body = $('ledgerBody');
     if (!report) {
       $('ledgerSummary').textContent = 'Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.';
       body.innerHTML = '';
       $('ledgerFeeStatus').textContent = '';
+      $('ledgerPagination').hidden = true;
       return;
     }
+    const pages = Math.max(1, Math.ceil((report.totals.orders + report.totals.refund_count) / ledgerPageSize));
+    if (uiState.ledgerPage >= pages) {
+      uiState.ledgerPage = pages - 1;
+      report = filteredLedger(ledgerPageSize, uiState.ledgerPage * ledgerPageSize);
+    }
+    $('ledgerPagination').hidden = pages <= 1;
+    $('ledgerPageStatus').textContent = (uiState.ledgerPage + 1) + ' / ' + pages;
+    $('ledgerPrevious').disabled = uiState.ledgerPage === 0;
+    $('ledgerNext').disabled = uiState.ledgerPage + 1 >= pages;
     const totals = report.totals;
-    const margin = totals.after_refunds_before_tax - totals.accounting_cogs - totals.channel_fee - totals.payment_fee;
+    const margin = totals.after_refunds_before_tax - totals.net_accounting_cogs - totals.channel_fee - totals.payment_fee;
     $('ledgerSummary').innerHTML = [
       ['Đơn đã ghi nhận', totals.orders],
       ['Tổng đã thu', formatVND(totals.total)],
       ['Đã hoàn trong kỳ', formatVND(totals.refunded)],
       ['Thực thu sau hoàn', formatVND(totals.net_collected)],
       ['Doanh thu chưa VAT sau hoàn', formatVND(totals.after_refunds_before_tax)],
-      ['Giá vốn WAC', formatVND(totals.accounting_cogs)],
+      ['Giá vốn WAC sau hoàn kho', formatVND(totals.net_accounting_cogs)],
       ['Phí kênh và thanh toán đã ghi', formatVND(totals.channel_fee + totals.payment_fee)],
       ['Còn lại sau giá vốn và phí đã ghi', formatVND(margin)]
     ].map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join('');
@@ -2171,8 +2304,8 @@
     } else {
       $('ledgerFeeStatus').textContent = '';
     }
-    body.innerHTML = report.orders.map(order => `
-      <tr><td>${escapeHtml(order.order_number)}${order.refunded_at ? ' · Đã hoàn' : ''}</td><td>${escapeHtml(order.created_at)}</td>
+    body.innerHTML = report.events.map(order => `
+      <tr><td>${escapeHtml(order.order_number)}${order.kind === 'REFUND' ? ' · Hoàn tiền' : ''}</td><td>${escapeHtml(order.event_at)}</td>
       <td>${escapeHtml(order.service_location)}</td><td>${formatVND(order.discount)}</td>
       <td>${formatVND(order.vat_amount)}</td><td>${formatVND(order.total)}</td><td>${formatVND(order.accounting_cogs)}</td></tr>`
     ).join('') || '<tr><td colspan="7">Chưa có đơn trong khoảng đã chọn.</td></tr>';
@@ -2191,11 +2324,11 @@
     try { await window.FnBSQL.flush(); } catch { return; }
     const report = filteredLedger();
     if (!report) return;
-    const headers = ['Đơn', 'Thời gian', 'Kênh', 'Vị trí', 'Thanh toán', 'Tạm tính', 'Giảm giá',
-      'Doanh thu trước VAT', 'VAT', 'Tổng thu', 'Giá vốn WAC', 'Giá vốn tham chiếu', 'Phí kênh', 'Phí thanh toán', 'Thời gian hoàn', 'Số tiền hoàn'];
-    const rows = report.orders.map(o => [o.order_number, o.created_at, o.channel, o.service_location,
+    const headers = ['Đơn', 'Thời gian', 'Loại giao dịch', 'Kênh', 'Vị trí', 'Thanh toán', 'Tạm tính', 'Giảm giá',
+      'Doanh thu trước VAT', 'VAT', 'Thực thu', 'Giá vốn WAC', 'Giá vốn tham chiếu', 'Phí kênh', 'Phí thanh toán', 'Thời gian hoàn', 'Số tiền hoàn'];
+    const rows = report.events.map(o => [o.order_number, o.event_at, o.kind === 'REFUND' ? 'Hoàn tiền' : 'Bán', o.channel, o.service_location,
       o.payment_method, o.subtotal, o.discount, o.net_before_tax, o.vat_amount,
-      o.total, o.accounting_cogs, o.market_cogs, o.channel_fee, o.payment_fee, o.refunded_at, o.refunded_at ? o.total : 0]);
+      o.total, o.accounting_cogs, o.market_cogs, o.channel_fee, o.payment_fee, o.refunded_at, o.refund_amount]);
     const csvCell = value => {
       const cell = String(value ?? '');
       return '"' + (typeof value === 'string' && /^[=+@-]/.test(cell.trimStart()) ? "'" : '') + cell.replaceAll('"', '""') + '"';
@@ -2268,7 +2401,7 @@
 
     // 4A. RBAC Matrix
     const rbacBody = $('rbacMatrixTableBody');
-    if (rbacBody) {
+    if (uiState.activeAdminTab === 'rbac' && rbacBody) {
       const roleKeys = ['CASHIER', 'BARISTA', 'MANAGER', 'ADMIN'];
       rbacBody.innerHTML = (st.rbacPermissions || []).map(function (perm) {
         const togglesHtml = roleKeys.map(function (rk) {
@@ -2294,28 +2427,8 @@
       }).join('');
     }
 
-    // 4C. Immutable Audit Logs
-    const auditBody = $('auditLogsTableBody');
-    if (auditBody) {
-      auditBody.innerHTML = (st.auditLogs || []).slice(0, 25).map(function (log) {
-        return (
-          '<tr>' +
-            '<td class="mono" style="font-size:12px;">' + escapeHtml(log.timestamp) + '</td>' +
-            '<td><strong>' + escapeHtml(log.actor) + '</strong></td>' +
-            '<td><span class="status-pill info">' + escapeHtml(log.role) + '</span></td>' +
-            '<td class="mono" style="font-weight:700; color:var(--brand-accent);">' + escapeHtml(log.action) + '</td>' +
-            '<td style="font-size:12px;">' + escapeHtml(log.summary) + '</td>' +
-            '<td>' +
-              '<button type="button" class="util-btn" onclick="window.inspectAuditLogDiff(\'' + escapeHtml(log.id) + '\')">' +
-                '<span>🔍 Xem Before/After JSON</span>' +
-              '</button>' +
-            '</td>' +
-          '</tr>'
-        );
-      }).join('');
-    }
-
-    if (uiState.taxConfigDirty) return;
+    if (uiState.activeAdminTab === 'audit') renderAuditLogs();
+    if (uiState.activeAdminTab !== 'taxconfig' || uiState.taxConfigDirty) return;
     if (st.taxConfig) {
       const vatSel = $('cfgVatRate');
       if (vatSel && document.activeElement !== vatSel) {
@@ -2331,6 +2444,35 @@
       const expense = st.fixedOpexItems?.find(item => item.id === expenseId);
       if (input && expense && document.activeElement !== input) input.value = expense.monthlyAmount;
     }
+  }
+
+  function renderAuditLogs() {
+    const query = searchText($('auditSearch').value);
+    const day = $('auditDate').value;
+    const logs = (window.FnBDB.getState().auditLogs || []).filter(log =>
+      (!day || log.timestamp.startsWith(day)) && searchText([log.actor, log.action, log.entity, log.summary].join(' ')).includes(query));
+    const pages = Math.max(1, Math.ceil(logs.length / auditPageSize));
+    uiState.auditPage = Math.min(uiState.auditPage, pages - 1);
+    $('auditPageStatus').textContent = (uiState.auditPage + 1) + ' / ' + pages + ' · ' + logs.length + ' sự kiện';
+    $('auditPrevious').disabled = uiState.auditPage === 0;
+    $('auditNext').disabled = uiState.auditPage + 1 >= pages;
+    const offset = uiState.auditPage * auditPageSize;
+    $('auditLogsTableBody').innerHTML = logs.slice(offset, offset + auditPageSize).map(function (log) {
+        return (
+          '<tr>' +
+            '<td class="mono" style="font-size:12px;">' + escapeHtml(log.timestamp) + '</td>' +
+            '<td><strong>' + escapeHtml(log.actor) + '</strong></td>' +
+            '<td><span class="status-pill info">' + escapeHtml(log.role) + '</span></td>' +
+            '<td class="mono" style="font-weight:700; color:var(--brand-accent);">' + escapeHtml(log.action) + '</td>' +
+            '<td style="font-size:12px;">' + escapeHtml(log.summary) + '</td>' +
+            '<td>' +
+              '<button type="button" class="util-btn" onclick="window.inspectAuditLogDiff(\'' + escapeHtml(log.id) + '\')">' +
+                '<span>🔍 Xem Before/After JSON</span>' +
+              '</button>' +
+            '</td>' +
+          '</tr>'
+        );
+    }).join('') || '<tr><td colspan="6">Chưa có sự kiện phù hợp.</td></tr>';
   }
 
   window.onToggleRbac = function (permId, roleKey) {
@@ -2765,12 +2907,24 @@
       const order = window.FnBDB.getState().completedOrders.find(entry => entry.id === id && entry.isSessionOrder);
       if (order) showReceiptPreviewModal(order);
     });
-    $('ledgerFilters').addEventListener('change', renderSalesLedger);
+    $('ledgerFilters').addEventListener('change', () => { uiState.ledgerPage = 0; renderSalesLedger(); });
+    $('auditFilters').addEventListener('input', () => { uiState.auditPage = 0; renderAuditLogs(); });
+    for (const [section, render] of [['ledger', renderSalesLedger], ['audit', renderAuditLogs]]) {
+      $(section + 'Previous').onclick = () => { uiState[section + 'Page']--; render(); };
+      $(section + 'Next').onclick = () => { uiState[section + 'Page']++; render(); };
+    }
+    $('pnlScenario').addEventListener('toggle', event => {
+      if (event.currentTarget.open) window.renderPnlStatement();
+    });
+    $('inventoryAvtTableBody').addEventListener('focusout', event => {
+      if (event.target.matches('[data-stock-count]')) requestAnimationFrame(() => {
+        if (uiState.activeRole === 'manager' && uiState.activeManagerTab === 'inventory') renderInventoryAvtPanel();
+      });
+    });
     window.addEventListener('fnb-sql-commit', function () {
-      if (uiState.activeRole === 'manager') {
-        renderManagerDashboard();
-        renderSalesLedger();
-      }
+      if (uiState.activeRole !== 'manager') return;
+      if (uiState.activeManagerTab === 'dashboard') renderManagerDashboard();
+      if (uiState.activeManagerTab === 'pnl') renderSalesLedger();
     });
     $('ledgerFilters').addEventListener('submit', event => event.preventDefault());
     $('dynamicActionModal').addEventListener('keydown', event => {

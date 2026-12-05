@@ -21,14 +21,14 @@
   let online = false;
   const mutationNames = [
     'addToCart','updateCartItem','removeCartItem','setCartMeta','clearCart','holdCart','restoreHeldCart','deleteHeldCart',
-    'checkoutActiveCart','bumpKdsTicket','collectPickup','notifyPickup','setOrderPriority','refundOrder','openShift','saveDelivery','saveOffer','saveCatalogItem','setProductArchived',
-    'updateRawMaterialMarketPrice','updateIngredientProfile','createPurchaseOrderReceipt','recordInventoryWasteOrStocktake','updateStaffPayroll',
+    'checkoutActiveCart','bumpKdsTicket','collectPickup','notifyPickup','setOrderPriority','refundOrder','openShift','saveDelivery','saveOffer','saveCatalogItem','setProductArchived','updateCatalogRecipe',
+    'updateRawMaterialMarketPrice','updateIngredientProfile','createPurchaseOrderReceipt','recordInventoryWasteOrStocktake','reconcileStocktake','updateStaffPayroll','incrementStaffBonus',
     'toggleMenuItemOutOfStock','closeShiftZReport','saveStoreSettings','updateTaxConfig','recordCashDrawerRequest'
   ];
   const roleLabels = { CASHIER:'Thu ngân', BARISTA:'Pha chế', MANAGER:'Quản lý', ADMIN:'Quản trị viên' };
 
-  async function request(route, { method = 'GET', body, authenticated = true } = {}) {
-    const response = await fetch(endpoint + '/api/shared?' + new URLSearchParams({ route }), {
+  async function request(route, { method = 'GET', body, authenticated = true, revision } = {}) {
+    const response = await fetch(endpoint + '/api/shared?' + new URLSearchParams({ route, ...(revision !== undefined && { revision }) }), {
       method, cache: 'no-store', signal: AbortSignal.timeout(6500),
       headers: { ...(authenticated && token ? { Authorization: 'Bearer ' + token } : {}),
         ...(body ? { 'Content-Type':'application/json' } : {}) },
@@ -77,15 +77,15 @@
   function applySnapshot(reply) {
     committed = reply;
     actor = reply.actor;
-    window.FnBSQL.setCloudReadModel(reply.state);
+    window.FnBSQL.setCloudReadModel(reply.state, actor.username + ':' + actor.role);
     window.FnBDB.replaceFromCloud(structuredClone(reply.state));
     applyAccess();
   }
 
   async function refresh() {
-    const reply = await request('/store');
+    const reply = await request('/store', { revision: committed?.revision });
     online = true;
-    if (!queued && (reply.revision !== committed?.revision || reply.actor.role !== actor?.role)) applySnapshot(reply);
+    if (!queued && !reply.unchanged && (reply.revision > (committed?.revision ?? -1) || reply.actor.role !== actor?.role)) applySnapshot(reply);
     status();
     return reply;
   }
@@ -248,29 +248,53 @@
     try {
       const { rows } = await request('/accounts');
       body.innerHTML=rows.map(account => `<tr><td>${actions.escape(account.username)}</td><td>${roleLabels[account.role]}</td>
-        <td>${account.enabled?'Đang hoạt động':'Đã khóa'}</td><td>${account.username==='admin'||account.username===actor.username?'':`<button class="util-btn" type="button" data-account="${actions.escape(account.username)}" data-enabled="${Boolean(account.enabled)}">${account.enabled?'Khóa':'Mở khóa'}</button>`}</td></tr>`).join('');
+        <td>${account.enabled?'Đang hoạt động':'Đã khóa'}</td><td>${account.username==='admin'||account.username===actor.username?'':`
+          <button class="util-btn" type="button" data-edit-account="${actions.escape(account.username)}">Sửa</button>
+          <button class="util-btn" type="button" data-account="${actions.escape(account.username)}" data-enabled="${Boolean(account.enabled)}">${account.enabled?'Khóa':'Mở khóa'}</button>`}</td></tr>`).join('');
       body.querySelectorAll('[data-account]').forEach(button => { button.onclick=async () => {
+        button.disabled = true;
         try { await request('/accounts/'+button.dataset.account,{method:'PATCH',body:{enabled:button.dataset.enabled!=='true'}}); renderAccounts(); }
-        catch (failure) { actions.toast('Chưa đổi được tài khoản',failure.message,'warning'); }
+        catch (failure) { button.disabled = false; actions.toast('Chưa đổi được tài khoản',failure.message,'warning'); }
       }; });
-      $('createStaffAccount').onclick = () => {
-        actions.modal('Thêm tài khoản nhân viên', `<form id="newAccountForm" class="ops-form modal-ops-form">
-          <label>Tài khoản<input name="username" required minlength="3" maxlength="32"></label>
-          <label>Vai trò<select name="role">${Object.entries(roleLabels).map(([id,label])=>`<option value="${id}">${label}</option>`).join('')}</select></label>
-          <label class="form-note">Mật khẩu từ 12 ký tự<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
-          <output aria-live="polite"></output></form>`, '<button type="submit" form="newAccountForm" class="btn-touch btn-primary">Cấp tài khoản</button>');
-        $('newAccountForm').onsubmit=async event=>{
-          event.preventDefault();
-          const form=event.currentTarget;
-          try {
-            await request('/accounts',{method:'POST',body:Object.fromEntries(new FormData(form))});
-            form.reset();
-            window.closeModal('dynamicActionModal');
-            renderAccounts();
-          } catch (failure) { form.querySelector('output').textContent=failure.message; }
-        };
-      };
+      body.querySelectorAll('[data-edit-account]').forEach(button => {
+        button.onclick = () => openAccountEditor(rows.find(account => account.username === button.dataset.editAccount));
+      });
+      $('createStaffAccount').onclick = () => openAccountEditor();
     } catch (failure) { body.textContent=failure.message; }
+  }
+
+  function openAccountEditor(account) {
+    const editing = Boolean(account);
+    actions.modal(editing ? 'Sửa tài khoản · ' + account.username : 'Thêm tài khoản nhân viên',
+      `<form id="newAccountForm" class="ops-form modal-ops-form">
+        ${editing ? '' : '<label>Tài khoản<input name="username" required minlength="3" maxlength="32"></label>'}
+        <label>Vai trò<select name="role">${Object.entries(roleLabels).map(([id,label]) =>
+          `<option value="${id}"${account?.role === id ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+        <label class="form-note">${editing ? 'Mật khẩu mới (bỏ trống để giữ mật khẩu hiện tại)' : 'Mật khẩu từ 12 ký tự'}
+          <input name="password" type="password" ${editing ? '' : 'required'} minlength="12" maxlength="200" autocomplete="new-password"></label>
+        ${editing ? '<p class="form-note">Thay đổi vai trò hoặc mật khẩu sẽ đăng xuất tài khoản khỏi các máy đang sử dụng.</p>' : ''}
+        <output aria-live="polite"></output></form>`,
+      '<button id="accountSubmit" type="submit" form="newAccountForm" class="btn-touch btn-primary">' + (editing ? 'Lưu tài khoản' : 'Cấp tài khoản') + '</button>');
+    $('newAccountForm').onsubmit = async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const button = $('accountSubmit');
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        const data = Object.fromEntries(new FormData(form));
+        if (editing) {
+          const body = { ...(data.role !== account.role && { role:data.role }), ...(data.password && { password:data.password }) };
+          if (Object.keys(body).length) await request('/accounts/' + account.username, { method:'PATCH', body });
+        } else {
+          await request('/accounts', { method:'POST', body:data });
+        }
+        form.reset();
+        if (button.isConnected) window.closeModal('dynamicActionModal');
+        renderAccounts();
+      } catch (error) { form.querySelector('output').textContent = error.message; }
+      finally { button.disabled = false; }
+    };
   }
 
   async function splitCheckout(selected, expectedTotal, buzzerNumber, paymentReference) {

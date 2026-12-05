@@ -3,6 +3,7 @@
 
   const $ = id => document.getElementById(id);
   const settingsDefaults = { storeName: 'Quầy Cà Phê', branchName: 'CN01 · Nguyễn Huệ', bankBin: '', bankAccount: '', bankOwner: '', bankName: '', tagline: '', chipCount: 30, minPrepMinutes: 4 };
+  const bankFields = ['bankBin', 'bankAccount', 'bankOwner', 'bankName'];
   const deliveryChannels = { GRABFOOD: 'GrabFood', SHOPEEFOOD: 'ShopeeFood' };
   const deliveryStates = { PREPARING: 'Đang pha', READY: 'Chờ bàn giao', HANDED_OFF: 'Đã bàn giao', CANCELLED: 'Đã hủy', HISTORY: 'Đơn lịch sử' };
   const productGroups = { coffee: 'Cà phê', tea: 'Trà', freeze: 'Đá xay', bakery: 'Bánh' };
@@ -26,6 +27,7 @@
     let pairing;
     let pendingPayment = null;
     let localPaidOrder = null;
+    let settingsBaseline = null;
     const customerParams = new URLSearchParams(location.search);
     const counterRequested = customerParams.get('role') === 'customer' && customerParams.get('tab') === 'counter';
     const customerCanOrder = () => !counterRequested && !remoteScreen && !window.CafeCloud.guestLive() && !window.CafeCloud.isActive();
@@ -101,9 +103,11 @@
 
     function renderSettings() {
       const form = $('storeSettingsForm');
-      for (const [name, value] of Object.entries(settings())) {
-        if (!form.elements[name] || document.activeElement === form.elements[name]) continue;
-        if (!form.dataset.dirty) form.elements[name].value = value;
+      if (!form.dataset.dirty) {
+        settingsBaseline = settings();
+        for (const [name, value] of Object.entries(settingsBaseline)) {
+          if (form.elements[name]) form.elements[name].value = value;
+        }
       }
       $('sharedSettingsStatus').textContent = window.CafeCloud?.isActive()
         ? 'Phiên này dùng Turso để đồng bộ hồ sơ, đơn hàng và hàng đợi nhận đồ.'
@@ -112,7 +116,12 @@
 
     function setSettingsEvents() {
       const form = $('storeSettingsForm');
-      form.oninput = () => { form.dataset.dirty = '1'; };
+      form.oninput = () => { form.dataset.dirty = '1'; $('storeSettingsStatus').textContent = ''; };
+      $('reloadStoreSettings').onclick = () => {
+        delete form.dataset.dirty;
+        $('storeSettingsStatus').textContent = '';
+        renderSettings();
+      };
       form.onsubmit = event => {
         event.preventDefault();
         submit(form, async data => {
@@ -122,9 +131,24 @@
               (!/^\d{6}$/.test(data.bankBin) || !/^\d{4,19}$/.test(data.bankAccount) || !data.bankOwner)) {
             throw new Error('Điền đủ mã BIN, số tài khoản và tên chủ tài khoản.');
           }
-          if (!window.FnBDB.saveStoreSettings(data)) throw new Error('Kiểm tra thông tin hoặc số chip đang sử dụng.');
-          await window.FnBSQL.flush();
+          const original = settingsBaseline || settings();
+          const changed = Object.keys(settingsDefaults).filter(field => data[field] !== String(original[field]));
+          if (bankFields.some(field => changed.includes(field))) {
+            changed.push(...bankFields.filter(field => !changed.includes(field)));
+          }
+          const patch = Object.fromEntries(changed.map(field => [field, data[field]]));
+          const expected = Object.fromEntries(changed.map(field => [field, original[field]]));
+          try {
+            if (changed.length) {
+              if (!window.FnBDB.saveStoreSettings(patch, expected)) throw new Error('Thông tin vừa đổi trên máy khác hoặc không hợp lệ. Dùng nút Tải lại cấu hình để kiểm tra.');
+              await window.FnBSQL.flush();
+            }
+          } catch (error) {
+            $('storeSettingsStatus').textContent = error.message;
+            throw error;
+          }
           delete form.dataset.dirty;
+          renderSettings();
           $('storeSettingsStatus').textContent = 'Đã lưu cài đặt cửa hàng.';
         });
       };
@@ -240,7 +264,10 @@
     };
 
     window.archiveCatalogItem = async (id, archived) => {
-      window.FnBDB.setProductArchived(id, archived);
+      if (window.FnBDB.setProductArchived(id, archived) === null) {
+        showToast('Không tìm thấy món', 'Tải lại thực đơn và thử lại.', 'warning');
+        return;
+      }
       try { await window.FnBSQL.flush(); } catch { return; }
       showToast(archived ? 'Đã ẩn món' : 'Đã hiển thị món', '', 'success');
     };
@@ -679,9 +706,11 @@
         'Thu lại chip nếu đã giao. Sau khi hủy, đơn rời hàng đợi. Quản lý ghi nhận hoàn tiền sau khi khách nhận tiền.';
       formModal((confirming ? 'Ghi nhận hoàn tiền · ' : 'Hủy đơn · ') + order.orderNumber, 'refundForm',
         `<p class="form-note"><strong>${formatVND(order.total)}</strong> · ${guidance}</p>` +
+        (confirming && order.refund.mayReturnStock
+          ? '<label class="ops-check form-note"><input type="checkbox" name="returnStock"> Xác nhận chưa pha chế và chưa sử dụng nguyên liệu. Hoàn lại tồn kho.</label>' : '') +
         field('detail', confirming ? 'Mã giao dịch hoặc số phiếu hoàn' : 'Lý do hủy', '', 'required minlength="3" maxlength="160"'),
         async data => {
-          if (!window.FnBDB.refundOrder(order.id, data.detail, confirming)) throw new Error('Kiểm tra trạng thái đơn và ca đang mở.');
+          if (!window.FnBDB.refundOrder(order.id, data.detail, confirming, Boolean(data.returnStock))) throw new Error('Kiểm tra trạng thái đơn, tồn kho và ca đang mở.');
           await window.FnBSQL.flush();
           openRefunds();
         });

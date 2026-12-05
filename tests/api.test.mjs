@@ -3,6 +3,85 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { fixture } from './fixture.mjs';
 
+test('API: cấu hình VietQR dùng mốc từng trường và che số tài khoản trong audit', async t => {
+  const { admin, op, state } = await fixture(t);
+  const original = { storeName:'QA', branchName:'QA', bankBin:'970436', bankAccount:'0000000000', bankOwner:'QA',
+    bankName:'QA', tagline:'Cũ', chipCount:30, minPrepMinutes:4 };
+  await op(admin, 'saveStoreSettings', [original]);
+  await op(admin, 'saveStoreSettings', [{ bankAccount:'0000000001' }, { bankAccount:original.bankAccount }]);
+  await op(admin, 'saveStoreSettings', [{ tagline:'Mới' }, { tagline:original.tagline }]);
+  await op(admin, 'saveStoreSettings', [{ bankAccount:'0000000002' }, { bankAccount:original.bankAccount }], 409);
+  const updated = await state(admin);
+  assert.equal(updated.storeSettings.bankAccount, '0000000001');
+  assert.equal(updated.storeSettings.tagline, 'Mới');
+  assert.equal(updated.auditLogs.filter(log => log.action === 'SAVE_STORE_SETTINGS').length, 3);
+  assert.doesNotMatch(JSON.stringify(updated.auditLogs), /000000000[012]/);
+});
+
+test('API: nhập kho chống ghi lặp, cộng thưởng đồng thời và sửa định lượng có đối chiếu', async t => {
+  const { admin, account, op, state } = await fixture(t);
+  const [a, b] = await Promise.all([account('MANAGER', 'qa-a'), account('MANAGER', 'qa-b')]);
+  const before = await state(admin);
+  const raw = before.rawMaterials[0];
+  const target = before.staffPayroll[0];
+  const receipt = { rawId:raw.id, qty:1, unitPrice:10000, receiptId:randomUUID(), reference:'QA' };
+  await Promise.all([op(a.token, 'createPurchaseOrderReceipt', [receipt]), op(b.token, 'createPurchaseOrderReceipt', [receipt])]);
+  await Promise.all([op(a.token, 'incrementStaffBonus', [target.id,100000]), op(b.token, 'incrementStaffBonus', [target.id,200000])]);
+  const original = before.menuItems[0];
+  const replacement = original.bomBaseM.map((line,i) => ({ rawId:line.rawId, qty:line.qty + (i === 0 ? 1 : 0),
+    isSugarAdjustable:Boolean(line.isSugarAdjustable) }));
+  await op(a.token, 'updateCatalogRecipe', [original.id, original.bomBaseM, replacement]);
+  await op(b.token, 'updateCatalogRecipe', [original.id, original.bomBaseM, replacement], 409);
+  const saved = await state(admin);
+  assert.equal(saved.rawMaterials[0].purchasedStock, raw.purchasedStock + 1);
+  assert.equal(saved.inventoryMovements.filter(move => move.referenceId === 'PO-' + receipt.receiptId).length, 1);
+  assert.equal(saved.staffPayroll[0].kpiBonus, target.kpiBonus + 300000);
+  assert.equal(saved.menuItems[0].bomBaseM[0].qty, replacement[0].qty);
+});
+
+test('API: hoàn kho khi chưa pha, cân đối tồn và không gửi số tiền ca cho pha chế', async t => {
+  const { admin, account, add, op, pay, state } = await fixture(t);
+  const kitchen = await account('BARISTA');
+  const before = await state(admin);
+  await add(admin);
+  const order = await pay(admin);
+  const kitchenOrder = (await state(kitchen.token)).completedOrders.find(row => row.id === order.id);
+  assert.ok(kitchenOrder);
+  assert.equal(kitchenOrder.items[0].lineAccountingCogs, undefined);
+  assert.equal(kitchenOrder.items[0].lineTotal, undefined);
+  await op(admin, 'refundOrder', [order.id, 'Chưa sử dụng nguyên liệu', false]);
+  await op(admin, 'refundOrder', [order.id, 'Phiếu hoàn QA', true, true]);
+  const refunded = await state(admin);
+  const sales = refunded.inventoryMovements.filter(move => move.referenceId === order.id);
+  assert.ok(sales.some(move => move.kind === 'SALE_RETURN'));
+  assert.equal(sales.reduce((sum,move) => sum + move.quantityMicros, 0), 0);
+  assert.equal(refunded.completedOrders.find(row => row.id === order.id).refund.accountingCogsReversed, order.accountingCogs);
+  const raw = before.rawMaterials[0];
+  const book = Math.round((raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste) * 1e6);
+  const counted = book + 1000000;
+  await op(admin, 'recordInventoryWasteOrStocktake', [{ rawId:raw.id, actualPhysicalCount:counted / 1e6 }]);
+  await op(admin, 'reconcileStocktake', [raw.id, { book, counted }, 'Kiểm kê lại nguyên liệu']);
+  assert.equal((await state(admin)).rawMaterials[0].stocktakeAdjustment, 1);
+  await op(admin, 'closeShiftZReport', [0]);
+  assert.equal((await state(kitchen.token)).closedShiftsArchive, undefined);
+});
+
+test('API: đổi vai trò, đặt mật khẩu và ghi audit khi quản trị tài khoản', async t => {
+  const { admin, account, call, login, store } = await fixture(t);
+  const staff = await account('CASHIER');
+  const before = await store(admin);
+  const password = randomUUID();
+  await call('/accounts/' + staff.username, { token:admin, method:'PATCH', body:{ role:'BARISTA', password } });
+  await call('/store', { token:staff.token, status:401 });
+  await login(staff.username, staff.password, 401);
+  const updated = await login(staff.username, password);
+  assert.equal(updated.actor.role, 'BARISTA');
+  const after = await store(admin);
+  assert.ok(after.revision > before.revision);
+  assert.ok(after.state.auditLogs.some(log => log.action === 'UPDATE_STAFF_ACCOUNT' && log.entity === staff.username));
+  assert.doesNotMatch(JSON.stringify(after.state.auditLogs), new RegExp(password));
+});
+
 test('API: đăng nhập, phân quyền, khóa và thu hồi phiên', async t => {
   const { account, admin, call, login, op, state } = await fixture(t);
   const cashier = await account('CASHIER');

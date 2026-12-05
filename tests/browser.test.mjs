@@ -6,6 +6,135 @@ import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import { addItem, browserFixture, tab } from './browser-fixture.mjs';
 
+test('UI: hai quản trị viên lưu hai trường độc lập mà vẫn giữ VietQR mới', async t => {
+  const { admin, op, state, visit } = await browserFixture(t);
+  await op(admin, 'saveStoreSettings', [{ storeName:'QA', branchName:'QA', bankBin:'970436',
+    bankAccount:'0000000000', bankOwner:'QA', chipCount:30, minPrepMinutes:4 }]);
+  const [{ page:a }, { page:b }] = await Promise.all([visit('/', { token:admin }), visit('/', { token:admin })]);
+  for (const page of [a,b]) {
+    await page.locator('#roleBtnAdmin').click();
+    await tab(page, 'admin', 'general');
+  }
+  await a.locator('#storeSettingsForm [name=bankAccount]').fill('0000000001');
+  await b.locator('#storeSettingsForm [name=tagline]').fill('QA mới');
+  await a.locator('#storeSettingsForm [type=submit]').click();
+  await a.locator('#storeSettingsStatus').getByText('Đã lưu cài đặt cửa hàng.').waitFor();
+  await b.locator('#storeSettingsForm [type=submit]').click();
+  await b.locator('#storeSettingsStatus').getByText('Đã lưu cài đặt cửa hàng.').waitFor();
+  const saved = (await state(admin)).storeSettings;
+  assert.equal(saved.bankAccount, '0000000001');
+  assert.equal(saved.tagline, 'QA mới');
+});
+
+test('UI: sổ bán hàng theo ngày hoàn và SQLite xuất đủ biến động kho', async t => {
+  const { admin, add, pay, op, visit } = await browserFixture(t);
+  await add(admin);
+  const order = await pay(admin);
+  await op(admin, 'refundOrder', [order.id, 'QA chưa pha', false]);
+  await op(admin, 'refundOrder', [order.id, 'QA xác nhận', true, true]);
+  const { page } = await visit('/', { token:admin });
+  await page.locator('#roleBtnManager').click();
+  await tab(page, 'mgr', 'pnl');
+  await page.evaluate(id => {
+    const snapshot = structuredClone(FnBDB.getState());
+    const sale = snapshot.completedOrders.find(row => row.id === id);
+    sale.timestamp = '2026-11-01 08:00:00';
+    sale.refund.confirmedAt = '2026-11-02 08:00:00';
+    FnBSQL.setCloudReadModel(snapshot);
+  }, order.id);
+  await page.locator('#ledgerFrom').fill('2026-11-02');
+  await page.locator('#ledgerTo').fill('2026-11-02');
+  await page.locator('#ledgerBody').getByText(/Hoàn tiền/).waitFor();
+  const csvDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name:'Xuất CSV' }).click();
+  const csv = await readFile(await (await csvDownload).path(), 'utf8');
+  assert.match(csv, /Hoàn tiền.*-39000/);
+  assert.equal(csv.split('\r\n').length, 2);
+  await page.locator('#roleBtnAdmin').click();
+  await tab(page, 'admin', 'sync');
+  const copyDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name:'Tải bản sao SQLite' }).click();
+  const db = new DatabaseSync(await (await copyDownload).path(), { readOnly:true });
+  try {
+    assert.ok(db.prepare('SELECT count(*) AS n FROM inventory_movements').get().n > 0);
+    assert.equal(db.prepare('SELECT accounting_cost FROM order_refund_stock WHERE order_id = ?').get(order.id).accounting_cost, order.accountingCogs);
+  } finally { db.close(); }
+});
+
+test('UI: kiểm kê giữ số đang nhập khi đồng bộ và thao tác kho vừa màn hình hẹp', async t => {
+  const { admin, account, op, visit } = await browserFixture(t);
+  const manager = await account('MANAGER');
+  const { page, errors } = await visit('/', { token:manager.token, width:420 });
+  for (const name of ['market-bom', 'inventory']) {
+    await tab(page, 'mgr', name);
+    const bounds = await page.locator('#mgr-panel-' + name + ' .erp-card-actions button').evaluateAll(
+      buttons => buttons.map(button => button.getBoundingClientRect().right));
+    assert.ok(bounds.length && bounds.every(right => right <= 420));
+  }
+  const input = page.locator('#inventoryAvtTableBody [data-stock-count]').first();
+  await input.fill('123.45');
+  const refreshed = page.waitForResponse(async response => {
+    if (new URL(response.url()).searchParams.get('route') !== '/store' || response.request().method() !== 'GET') return false;
+    return Boolean((await response.json()).state);
+  });
+  await op(admin, 'recordCashDrawerRequest');
+  await refreshed;
+  assert.equal(await input.inputValue(), '123.45');
+  await page.locator('#stockFilterSearch').focus();
+  await page.evaluate(() => FnBSQL.flush());
+  assert.equal(await input.inputValue(), '123.45');
+  assert.deepEqual(errors, []);
+});
+
+test('UI: nhập kho một lần dù bấm đúp và giữ phiếu xuất hủy khi lưu thất bại', async t => {
+  const { account, state, visit } = await browserFixture(t);
+  const { token } = await account('MANAGER');
+  const { page } = await visit('/', { token });
+  await tab(page, 'mgr', 'inventory');
+  await page.getByRole('button', { name:'Nhập kho', exact:true }).click();
+  const rawId = await page.locator('#poRawSelect').inputValue();
+  const before = (await state(token)).rawMaterials.find(raw => raw.id === rawId);
+  await page.locator('#poQtyInput').fill('1');
+  await page.locator('#poUnitPriceInput').fill('20000');
+  await page.locator('#poReference').fill('QA-PO');
+  await page.locator('#confirmPoReceipt').dblclick();
+  await page.evaluate(() => FnBSQL.flush());
+  const saved = await state(token);
+  assert.equal(saved.rawMaterials.find(raw => raw.id === rawId).purchasedStock, before.purchasedStock + 1);
+  assert.equal(saved.inventoryMovements.filter(move => move.kind === 'RECEIPT' && move.note === 'QA-PO').length, 1);
+
+  await page.route('**/api/shared?*', route => route.request().postDataJSON()?.name === 'recordInventoryWasteOrStocktake'
+    ? route.fulfill({ status:409, json:{ error:'Không ghi được phiếu QA' } }) : route.fallback());
+  await page.getByRole('button', { name:'Ghi nhận xuất hủy', exact:true }).click();
+  await page.locator('#wasteQtyInput').fill('1');
+  await page.locator('#confirmWaste').click();
+  await page.locator('#wasteStatus').getByText('Không ghi được phiếu QA').waitFor();
+  assert.equal(await page.locator('#wasteQtyInput').inputValue(), '1');
+  assert.equal((await state(token)).rawMaterials.find(raw => raw.id === rawId).recordedWaste, before.recordedWaste);
+});
+
+test('UI: nhật ký phân trang và dự phóng chỉ tính một lần giá vốn món mới', async t => {
+  const { admin, add, op, pay, state, visit } = await browserFixture(t);
+  for (let i = 0; i < 26; i++) await op(admin, 'recordCashDrawerRequest');
+  const { page } = await visit('/', { token:admin });
+  await page.locator('#roleBtnAdmin').click();
+  await tab(page, 'admin', 'audit');
+  await page.locator('#auditPageStatus').getByText(/1 \/ 2/).waitFor();
+  await page.locator('#auditNext').click();
+  assert.equal(await page.locator('#auditLogsTableBody tr').count(), 1);
+
+  await op(admin, 'saveCatalogItem', [{ name:'QA Món mới', sku:'QA-NEW', iconType:'coffee',
+    prices:{ S:29000,M:39000,L:49000 }, templateId:'MN-01' }]);
+  const product = (await state(admin)).menuItems.find(row => row.sku === 'QA-NEW');
+  await page.waitForFunction(id => FnBDB.getState().menuItems.some(row => row.id === id), product.id);
+  const cost = () => page.evaluate(() => FnBDB.calculatePnLReport({ costMode:'ACCOUNTING' }).metrics.theoreticalBomCogs);
+  const before = await cost();
+  await add(admin, {}, 'DINE_IN', product.id);
+  const order = await pay(admin);
+  await page.waitForFunction(id => FnBDB.getState().completedOrders.some(row => row.id === id), order.id);
+  assert.equal(await cost() - before, order.accountingCogs);
+});
+
 test('UI: đăng nhập thực tế và điều hướng theo vai trò', async t => {
   const { account, visit } = await browserFixture(t);
   const cashier = await account('CASHIER');

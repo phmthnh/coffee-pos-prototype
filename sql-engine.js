@@ -34,6 +34,11 @@
       order_id TEXT PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
       confirmed_at TEXT NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS idx_order_refunds_date ON order_refunds (confirmed_at);
+    CREATE TABLE IF NOT EXISTS order_refund_stock (
+      order_id TEXT PRIMARY KEY REFERENCES order_refunds(order_id) ON DELETE CASCADE,
+      accounting_cost INTEGER NOT NULL, market_cost INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS order_items (
       order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
       position INTEGER NOT NULL, product_id TEXT NOT NULL, product_name TEXT NOT NULL,
@@ -51,6 +56,8 @@
   let sql;
   let db;
   let cloudDb;
+  let cloudState;
+  let cloudScope;
   let storage;
   let revision = 0;
   let committedDocument;
@@ -102,18 +109,25 @@
 
   function localDatabase() { return db; }
 
-  function setCloudReadModel(state) {
-    if (cloudDb) cloudDb.close();
-    cloudDb = new sql.Database();
-    cloudDb.run(schema);
-    writeChanges({ ...state,
+  function setCloudReadModel(state, scope) {
+    const next = { ...state,
       rawMaterials: state.rawMaterials.filter(raw => Number.isFinite(raw.openingStock)),
       completedOrders: state.completedOrders.filter(order => order.timestamp && order.paymentMethod),
-      inventoryMovements: []
-    }, null, true, cloudDb);
+      inventoryMovements: state.inventoryMovements || []
+    };
+    if (!cloudDb) {
+      cloudDb = new sql.Database();
+      cloudDb.run(schema);
+    }
+    const previous = scope && scope === cloudScope ? cloudState : null;
+    const ids = new Set(next.completedOrders.map(order => order.id));
+    const reset = !previous || previous.completedOrders.some(order => !ids.has(order.id));
+    writeChanges(next, reset ? null : previous, reset, cloudDb, false);
+    cloudState = next;
+    cloudScope = scope;
   }
 
-  function writeChanges(next, previous, reset, db = localDatabase()) {
+  function writeChanges(next, previous, reset, db = localDatabase(), saveDocument = true) {
     const oldIngredients = new Map((previous?.rawMaterials || []).map(raw => [raw.id, raw]));
     const oldOrders = new Map((previous?.completedOrders || []).map(order => [order.id, order]));
     const oldMovements = new Set((previous?.inventoryMovements || []).map(move => move.id));
@@ -143,6 +157,8 @@
         if (!oldOrders.has(order.id)) writeOrder(db, order);
         if (order.refund?.status === 'REFUNDED' && oldOrders.get(order.id)?.refund?.status !== 'REFUNDED') {
           db.run('INSERT INTO order_refunds VALUES (?, ?) ON CONFLICT(order_id) DO NOTHING', [order.id, order.refund.confirmedAt]);
+          if (order.refund.stockReturned) db.run('INSERT INTO order_refund_stock VALUES (?, ?, ?) ON CONFLICT(order_id) DO NOTHING',
+            [order.id, order.refund.accountingCogsReversed || 0, order.refund.marketCogsReversed || 0]);
         }
       });
       (next.inventoryMovements || []).forEach(function (move) {
@@ -152,7 +168,7 @@
           move.referenceId || '', move.createdAt, move.note || ''
         ]);
       });
-      db.run('INSERT OR REPLACE INTO app_state VALUES (1, ?)', [JSON.stringify(next)]);
+      if (saveDocument) db.run('INSERT OR REPLACE INTO app_state VALUES (1, ?)', [JSON.stringify(next)]);
     });
   }
 
@@ -274,7 +290,7 @@
     return state;
   }
 
-  function ledger(database, from = '', to = '', channelCode = '') {
+  function ledger(database, from = '', to = '', channelCode = '', limit = -1, offset = 0) {
     const conditions = "WHERE is_sample = 0 AND (? = '' OR created_at >= ?) AND (? = '' OR created_at < date(?, '+1 day')) AND (? = '' OR channel = ?)";
     const parameters = [from, from, to, to, channelCode, channelCode];
     const totals = getRows(database, `SELECT COUNT(*) AS orders, COALESCE(SUM(items_count), 0) AS items,
@@ -282,13 +298,41 @@
       ${moneyColumns.map(column => 'COALESCE(SUM(' + column + '), 0) AS ' + column).join(', ')}
       FROM orders ${conditions}`, parameters)[0];
     const refunds = getRows(database, `SELECT COUNT(*) AS count, COALESCE(SUM(total), 0) AS total,
-      COALESCE(SUM(net_before_tax), 0) AS net_before_tax, COALESCE(SUM(vat_amount), 0) AS vat
-      FROM order_refunds JOIN orders ON orders.id = order_refunds.order_id ${conditions.replaceAll('created_at', 'confirmed_at')}`, parameters)[0];
+      COALESCE(SUM(net_before_tax), 0) AS net_before_tax, COALESCE(SUM(vat_amount), 0) AS vat,
+      COALESCE(SUM(accounting_cost), 0) AS accounting_reversed
+      FROM order_refunds JOIN orders ON orders.id = order_refunds.order_id
+      LEFT JOIN order_refund_stock ON order_refund_stock.order_id = orders.id
+      ${conditions.replaceAll('created_at', 'confirmed_at')}`, parameters)[0];
+    const events = limit === 0 ? [] : getRows(database, `
+      SELECT 'SALE' AS kind, order_number, created_at AS event_at, channel, service_location, payment_method,
+        subtotal, discount, net_before_tax, vat_amount, total, accounting_cogs, market_cogs, channel_fee, payment_fee,
+        '' AS refunded_at, 0 AS refund_amount, orders.rowid AS sequence
+      FROM orders ${conditions}
+      UNION ALL
+      SELECT 'REFUND', order_number, confirmed_at, channel, service_location, payment_method,
+        -subtotal, -discount, -net_before_tax, -vat_amount, -total, -COALESCE(accounting_cost, 0), -COALESCE(market_cost, 0), 0, 0,
+        confirmed_at, total, orders.rowid
+      FROM order_refunds JOIN orders ON orders.id = order_refunds.order_id
+      LEFT JOIN order_refund_stock ON order_refund_stock.order_id = orders.id
+      ${conditions.replaceAll('created_at', 'confirmed_at')}
+      ORDER BY event_at DESC, sequence DESC, kind LIMIT ? OFFSET ?`, [...parameters, ...parameters, limit, offset]);
     return {
       totals: { ...totals, refunded: refunds.total, refund_count: refunds.count, net_collected: totals.total - refunds.total,
-        after_refunds_before_tax: totals.net_before_tax - refunds.net_before_tax, after_refunds_vat: totals.vat_amount - refunds.vat },
-      orders: getRows(database, 'SELECT orders.*, confirmed_at AS refunded_at FROM orders LEFT JOIN order_refunds ON orders.id = order_refunds.order_id ' +
-        conditions + ' ORDER BY created_at DESC, orders.rowid DESC', parameters)
+        after_refunds_before_tax: totals.net_before_tax - refunds.net_before_tax, after_refunds_vat: totals.vat_amount - refunds.vat,
+        net_accounting_cogs: totals.accounting_cogs - refunds.accounting_reversed },
+      events
+    };
+  }
+
+  function dashboard(database) {
+    return {
+      totals: ledger(database, '', '', '', 0).totals,
+      channels: getRows(database, `SELECT channel, COUNT(*) AS count,
+        COALESCE(SUM(CASE WHEN confirmed_at IS NULL THEN total ELSE 0 END), 0) AS total,
+        COALESCE(SUM(channel_fee), 0) AS fees FROM orders
+        LEFT JOIN order_refunds ON order_refunds.order_id = orders.id WHERE is_sample = 0 GROUP BY channel`),
+      orders: getRows(database, `SELECT order_number, created_at, service_location, total FROM orders
+        WHERE is_sample = 0 ORDER BY created_at DESC, rowid DESC LIMIT 5`)
     };
   }
 
@@ -316,7 +360,7 @@
           });
         }
       });
-      const report = ledger(testDb).totals;
+      const report = ledger(testDb, '', '', '', 0).totals;
       const mismatches = getRows(testDb, `SELECT COUNT(*) AS count FROM orders o
         JOIN order_items i ON i.order_id = o.id
         WHERE o.total <> o.net_before_tax + o.vat_amount OR o.subtotal <> i.line_total OR o.items_count <> i.quantity`)[0].count;
@@ -334,10 +378,12 @@
   global.FnBSQL = {
     init, save, flush, stressTest,
     setCloudReadModel,
-    report: (from, to, channelCode) => ledger(cloudDb || db, from, to, channelCode),
+    report: (from, to, channelCode, limit, offset) => ledger(cloudDb || db, from, to, channelCode, limit, offset),
+    dashboard: () => dashboard(cloudDb || db),
     quotes: id => getRows(cloudDb || db, 'SELECT * FROM market_quotes WHERE ingredient_id = ? ORDER BY quoted_on DESC, sequence DESC', [id]),
     export: () => {
       const source = cloudDb || db;
+      if (cloudDb) source.run('INSERT OR REPLACE INTO app_state VALUES (1, ?)', [JSON.stringify(cloudState)]);
       const binary = source.export();
       source.run('PRAGMA foreign_keys = ON');
       return binary;

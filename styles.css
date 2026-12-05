@@ -1863,6 +1863,12 @@ button.customer-menu-item:is(:hover, :focus-visible) { border-color: var(--brand
 }
 .ledger-note { margin: 0 16px 8px; color: var(--text-secondary); }
 .ledger-note:empty { display: none; }
+.erp-card-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
+.erp-card-actions .btn-touch { max-width: 100%; white-space: normal; }
+.bom-recipe-line { align-items: end; padding: 8px; margin: 0 0 8px; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.bom-recipe-line label { min-width: 0; }
+.bom-recipe-line input[type="checkbox"] { width: auto; }
+.history-pager[hidden] { display: none; }
 
 .role-view.active { animation: none; }
 .guest-display .top-navbar { min-height: 55px; justify-content: flex-start; }

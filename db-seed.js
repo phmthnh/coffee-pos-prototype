@@ -1843,6 +1843,10 @@
     return Math.round(value * 1000000);
   }
 
+  function bookStockMicros(raw) {
+    return stockMicros(raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste + (raw.stocktakeAdjustment || 0));
+  }
+
   function addStockMovement(raw, kind, quantityMicros, unitCost, referenceId, note) {
     state.inventoryMovements ||= [];
     state.inventoryMovements.push({
@@ -2073,7 +2077,7 @@
     let lowStockCount = 0;
 
     const items = state.rawMaterials.map(function (r) {
-      const theoreticalEnding = Number((r.openingStock + r.purchasedStock - r.theoreticalUsed - r.recordedWaste).toFixed(6));
+      const theoreticalEnding = bookStockMicros(r) / 1000000;
       const unexplainedVarianceQty = Number((r.actualPhysicalCount - theoreticalEnding).toFixed(6)); // Negative means shrinkage/loss
       const shrinkageQty = unexplainedVarianceQty < 0 ? Math.abs(unexplainedVarianceQty) : 0;
       const variancePct = r.theoreticalUsed > 0 ? Number(((shrinkageQty / r.theoreticalUsed) * 100).toFixed(2)) : 0;
@@ -2090,9 +2094,10 @@
 
       const stockValueAcc = Math.round(r.actualPhysicalCount * r.movingWeightedAvgCost);
       const stockValueMkt = Math.round(r.actualPhysicalCount * r.currentMarketPrice);
-      const shrinkageCostAcc = Math.round(shrinkageQty * r.movingWeightedAvgCost);
+      const bookedStocktakeLoss = r.stocktakeLoss || 0;
+      const shrinkageCostAcc = Math.round((shrinkageQty + bookedStocktakeLoss) * r.movingWeightedAvgCost);
       const recordedWasteCostAcc = Math.round(r.recordedWaste * r.movingWeightedAvgCost);
-      const shrinkageCostMkt = Math.round(shrinkageQty * r.currentMarketPrice);
+      const shrinkageCostMkt = Math.round((shrinkageQty + bookedStocktakeLoss) * r.currentMarketPrice);
       const recordedWasteCostMkt = Math.round(r.recordedWaste * r.currentMarketPrice);
 
       totalInventoryAccountingValue += stockValueAcc;
@@ -2223,7 +2228,7 @@
 
     state.menuItems.forEach(function (item) {
       const costInfo = calculateItemRecipeCost(item, { size: 'M', sugar: '100', channel: 'TAKEAWAY', toppings: [] });
-      const baseDailyUnits = item.historicalBaseSoldCount !== undefined ? item.historicalBaseSoldCount : (item.soldCountToday || 0);
+      const baseDailyUnits = item.historicalBaseSoldCount ?? 0;
       const monthlyBaselineUnits = Math.round(baseDailyUnits * fb.historicalItemsSoldFactor);
       baselineTheoreticalAccCogs += monthlyBaselineUnits * costInfo.accountingCost;
       baselineTheoreticalMktCogs += monthlyBaselineUnits * costInfo.marketCost;
@@ -2246,8 +2251,8 @@
     sessionOrders.forEach(function (o) {
       const oSubtotal = Number(o.subtotal || 0);
       const oDiscount = Number(o.discount || 0);
-      sessionAccCogs += Number(o.accountingCogs || 0);
-      sessionMktCogs += Number(o.marketCogs || 0);
+      sessionAccCogs += Number(o.accountingCogs || 0) - (o.refund?.accountingCogsReversed || 0);
+      sessionMktCogs += Number(o.marketCogs || 0) - (o.refund?.marketCogsReversed || 0);
       if (o.channel === 'GRABFOOD') sessionGrabFee += o.channelCommission || 0;
       if (o.channel === 'SHOPEEFOOD') sessionShopeeFee += o.channelCommission || 0;
       sessionPaymentFee += o.paymentMdrFee || 0;
@@ -2442,13 +2447,9 @@
   }
 
   function addAuditLog(actor, role, action, entity, summary, beforeObj, afterObj) {
-    const now = new Date();
-    const pad = function (v) { return String(v).padStart(2, '0'); };
-    const ts = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + ' ' +
-               pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
     const logEntry = {
       id: 'AUD-' + (9000 + state.auditLogs.length + 1),
-      timestamp: ts,
+      timestamp: localDateTime(),
       actor: actor || 'Trần Quốc Bảo (Store Manager)',
       role: role || 'MANAGER',
       branch: 'HLC-NGUYENHUE',
@@ -2774,7 +2775,7 @@
     return order;
   }
 
-  function refundOrder(id, text, confirmed) {
+  function refundOrder(id, text, confirmed, returnStock = false) {
     const order = state.completedOrders.find(entry => entry.id === id && entry.isSessionOrder && !entry.isHistoricalSeed);
     const detail = String(text || '').trim();
     if (!order || detail.length < 3 || detail.length > 160 ||
@@ -2782,6 +2783,21 @@
     if (confirmed) {
       const shift = state.shiftInfo;
       if (shift.day && shift.day !== localDateTime().slice(0, 10)) return null;
+      if (returnStock) {
+        const sales = (state.inventoryMovements || []).filter(move => move.kind === 'SALE' && move.referenceId === id);
+        if (!order.refund.mayReturnStock || !sales.length || sales.some(move => !getRawMaterialById(move.rawId))) return null;
+        for (const move of sales) {
+          const raw = getRawMaterialById(move.rawId);
+          const returned = -move.quantityMicros;
+          const book = Math.max(0, bookStockMicros(raw));
+          raw.movingWeightedAvgCost = weightedStockCost(book, raw.movingWeightedAvgCost, returned, move.unitCost);
+          raw.theoreticalUsed = (stockMicros(raw.theoreticalUsed) - returned) / 1000000;
+          raw.actualPhysicalCount = (stockMicros(raw.actualPhysicalCount) + returned) / 1000000;
+          addStockMovement(raw, 'SALE_RETURN', returned, move.unitCost, id, detail);
+        }
+        Object.assign(order.refund, { stockReturned: true, accountingCogsReversed: order.accountingCogs || 0,
+          marketCogsReversed: order.marketCogs || 0 });
+      }
       Object.assign(order.refund, { status: 'REFUNDED', reference: detail, confirmedAt: localDateTime(), shiftCode: shift.shiftCode });
       shift.refundsOrVoidsCount = (shift.refundsOrVoidsCount || 0) + 1;
       shift.refundsOrVoidsAmount = (shift.refundsOrVoidsAmount || 0) + order.total;
@@ -2792,7 +2808,9 @@
         member.totalSpent -= order.total;
       }
     } else {
-      order.refund = { status: 'PENDING', reason: detail, requestedAt: localDateTime() };
+      const mayReturnStock = order.pickupStatus === 'PREPARING' &&
+        (state.inventoryMovements || []).some(move => move.kind === 'SALE' && move.referenceId === id);
+      order.refund = { status: 'PENDING', reason: detail, requestedAt: localDateTime(), mayReturnStock };
       order.pickupStatus = 'CANCELLED';
       state.kdsTickets = state.kdsTickets.filter(ticket => ticket.orderId !== id);
       if (state.delivery?.[id]) Object.assign(state.delivery[id], { status: 'CANCELLED', updatedAt: localDateTime() });
@@ -2883,7 +2901,7 @@
       }
     }
     for (const [raw, micros] of consumption) {
-      const bookStock = stockMicros(raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste);
+      const bookStock = bookStockMicros(raw);
       if (micros > Math.min(bookStock, stockMicros(raw.actualPhysicalCount))) {
         lastOrderError = 'Không đủ tồn kho cho ' + raw.name + '. Kiểm tra lại số lượng hoặc phiếu nhập kho.';
         return null;
@@ -3079,6 +3097,12 @@
    * Fixed HIGH-02: Uses bookStock (opening + purchased - theoreticalUsed - recordedWaste),
    * and safely guards against negative/zero stock (if bookStock <= 0, WAC = poUnitPrice).
    */
+  function weightedStockCost(bookMicros, oldCost, quantityMicros, unitPrice) {
+    const weighted = BigInt(bookMicros) * BigInt(oldCost) + BigInt(quantityMicros) * BigInt(unitPrice);
+    const totalMicros = BigInt(bookMicros) + BigInt(quantityMicros);
+    return Number((weighted + totalMicros / 2n) / totalMicros);
+  }
+
   function createPurchaseOrderReceipt(poData) {
     const raw = getRawMaterialById(poData.rawId);
     if (!raw) return null;
@@ -3087,13 +3111,14 @@
     const poUnitPrice = Number(poData.unitPrice);
     if (!Number.isSafeInteger(quantityMicros) || quantityMicros <= 0 ||
         !Number.isSafeInteger(poUnitPrice) || poUnitPrice <= 0) return null;
+    const receiptKey = poData.receiptId ? 'PO-' + poData.receiptId : null;
+    const previous = receiptKey && state.inventoryMovements?.find(move => move.kind === 'RECEIPT' && move.referenceId === receiptKey);
+    if (previous) return previous.rawId === raw.id && previous.quantityMicros === quantityMicros && previous.unitCost === poUnitPrice ? raw : null;
     const addQty = quantityMicros / 1000000;
-    const bookMicros = Math.max(0, stockMicros(raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste));
+    const bookMicros = Math.max(0, bookStockMicros(raw));
     const bookStock = bookMicros / 1000000;
     const oldAvgCost = raw.movingWeightedAvgCost;
-    const weighted = BigInt(bookMicros) * BigInt(oldAvgCost) + BigInt(quantityMicros) * BigInt(poUnitPrice);
-    const totalMicros = BigInt(bookMicros) + BigInt(quantityMicros);
-    const newAvgCost = Number((weighted + totalMicros / 2n) / totalMicros);
+    const newAvgCost = weightedStockCost(bookMicros, oldAvgCost, quantityMicros, poUnitPrice);
     const beforeSnap = {
       rawId: raw.id,
       bookStock,
@@ -3106,7 +3131,7 @@
     raw.actualPhysicalCount = (stockMicros(raw.actualPhysicalCount) + quantityMicros) / 1000000;
     raw.actualPurchasePrice = poUnitPrice;
     raw.movingWeightedAvgCost = newAvgCost;
-    addStockMovement(raw, 'RECEIPT', quantityMicros, poUnitPrice, poData.reference);
+    addStockMovement(raw, 'RECEIPT', quantityMicros, poUnitPrice, receiptKey || poData.reference, poData.reference);
 
     const afterSnap = {
       rawId: raw.id,
@@ -3146,7 +3171,7 @@
     if (payload.wasteQty !== undefined) {
       const wasted = stockMicros(Number(payload.wasteQty));
       const counted = stockMicros(raw.actualPhysicalCount);
-      const bookStock = stockMicros(raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste);
+      const bookStock = bookStockMicros(raw);
       if (!Number.isSafeInteger(wasted) || wasted <= 0 || wasted > Math.min(counted, bookStock)) return null;
       raw.recordedWaste = (stockMicros(raw.recordedWaste) + wasted) / 1000000;
       raw.actualPhysicalCount = (counted - wasted) / 1000000;
@@ -3154,12 +3179,14 @@
     } else if (payload.actualPhysicalCount !== undefined) {
       const counted = stockMicros(Number(payload.actualPhysicalCount));
       if (!Number.isSafeInteger(counted) || counted < 0) return null;
-      const difference = counted - stockMicros(raw.actualPhysicalCount);
+      const previousCount = stockMicros(raw.actualPhysicalCount);
+      if (payload.expectedCount !== undefined && previousCount !== stockMicros(payload.expectedCount)) return null;
+      const difference = counted - previousCount;
       raw.actualPhysicalCount = counted / 1000000;
       addStockMovement(raw, 'STOCKTAKE', difference, raw.movingWeightedAvgCost, '', payload.reason);
     }
 
-    const theoretical = stockMicros(raw.openingStock + raw.purchasedStock - raw.theoreticalUsed - raw.recordedWaste);
+    const theoretical = bookStockMicros(raw);
     raw.unexplainedShrinkageQty = Math.max(0, theoretical - stockMicros(raw.actualPhysicalCount)) / 1000000;
 
     const afterSnap = {
@@ -3181,6 +3208,24 @@
     );
 
     saveToStorage('INVENTORY_ADJUSTED', { rawId: raw.id });
+    return raw;
+  }
+
+  function reconcileStocktake(id, expected, reason) {
+    const raw = getRawMaterialById(id);
+    const detail = String(reason || '').trim();
+    if (!raw || detail.length < 3 || detail.length > 160) return null;
+    const counted = stockMicros(raw.actualPhysicalCount);
+    const book = bookStockMicros(raw);
+    if (counted !== expected?.counted || book !== expected?.book || counted === book) return null;
+    const adjustment = counted - book;
+    raw.stocktakeAdjustment = (stockMicros(raw.stocktakeAdjustment || 0) + adjustment) / 1000000;
+    raw.stocktakeLoss = (stockMicros(raw.stocktakeLoss || 0) + Math.max(0, -adjustment)) / 1000000;
+    raw.unexplainedShrinkageQty = 0;
+    addStockMovement(raw, 'STOCKTAKE_ADJUSTMENT', adjustment, raw.movingWeightedAvgCost, id, detail);
+    addAuditLog('Quản lý cửa hàng', 'MANAGER', 'RECONCILE_STOCKTAKE', id, detail,
+      { book: book / 1000000 }, { book: counted / 1000000, adjustment: adjustment / 1000000 });
+    saveToStorage('INVENTORY_ADJUSTED', { rawId: id });
     return raw;
   }
 
@@ -3300,6 +3345,8 @@
       afterExpenses.fixedExpenses = { rent: rent.monthlyAmount, utilities: utilities.monthlyAmount };
     }
     Object.assign(state.taxConfig, patch);
+    delete beforeSnap.managerOverridePin;
+    const { managerOverridePin, ...auditedTaxConfig } = state.taxConfig;
     addAuditLog(
       'System Admin',
       'ADMIN',
@@ -3307,7 +3354,7 @@
       'SYSTEM_TAX_ENGINE',
       'Cập nhật cấu hình Thuế: Phương pháp ' + state.taxConfig.taxMethod + ', VAT Đồ uống ' + state.taxConfig.defaultBeverageVatPct + '%, TNDN ' + state.taxConfig.citRatePct + '%',
       beforeSnap,
-      { ...state.taxConfig, ...afterExpenses }
+      { ...auditedTaxConfig, ...afterExpenses }
     );
     saveToStorage('TAX_CONFIG_UPDATED', state.taxConfig);
     return state.taxConfig;
@@ -3337,6 +3384,12 @@
     );
     saveToStorage('PAYROLL_UPDATED', { empId: empId });
     return emp;
+  }
+
+  function incrementStaffBonus(empId, amount) {
+    const emp = state.staffPayroll.find(entry => entry.id === empId);
+    if (!emp || !Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger((emp.kpiBonus || 0) + amount)) return null;
+    return updateStaffPayroll(empId, { kpiBonus: (emp.kpiBonus || 0) + amount });
   }
 
   /**
@@ -3444,9 +3497,11 @@
       throw new Error('Mã ưu đãi đã được dùng.');
     }
     const index = state.vouchers.findIndex(offer => offer.code === originalCode);
+    const before = index < 0 ? null : state.vouchers[index];
     if (index < 0) state.vouchers.push(input);
     else state.vouchers[index] = input;
     if (originalCode && state.activeCart.voucherCode === originalCode) state.activeCart.voucherCode = input.disabled ? '' : input.code;
+    addAuditLog('Quản lý cửa hàng', 'MANAGER', 'SAVE_OFFER', input.code, 'Lưu ưu đãi ' + input.code, before, input);
     saveToStorage('OFFER_UPDATED');
   }
 
@@ -3477,16 +3532,46 @@
       prices: input.iconType === 'bakery' ? { S: input.prices.M, M: input.prices.M, L: input.prices.M } : input.prices,
       photoUrl, bomBaseM: structuredClone(recipe.bomBaseM), semiFinishedBatchId: recipe.semiFinishedBatchId || null
     };
-    if (target) Object.assign(target, patch);
-    else state.menuItems.push({ ...patch, id: 'MNU-' + global.crypto.randomUUID(), shortcut: sku.toLowerCase(), soldCountToday: 0 });
+    const before = target && { ...target };
+    const saved = target ? Object.assign(target, patch)
+      : { ...patch, id: 'MNU-' + global.crypto.randomUUID(), shortcut: sku.toLowerCase(), soldCountToday: 0, historicalBaseSoldCount: 0 };
+    if (!target) state.menuItems.push(saved);
+    addAuditLog('Quản lý cửa hàng', 'MANAGER', 'SAVE_CATALOG_ITEM', saved.id, 'Lưu món ' + saved.name, before, saved);
     saveToStorage('CATALOG_UPDATED');
   }
 
   function setProductArchived(id, archived) {
     const item = state.menuItems.find(entry => entry.id === id);
-    if (!item) return;
+    if (!item || typeof archived !== 'boolean') return null;
+    const before = Boolean(item.archived);
+    if (before === archived) return item;
     item.archived = archived;
+    addAuditLog('Quản lý cửa hàng', 'MANAGER', 'SET_PRODUCT_ARCHIVED', id, (archived ? 'Ẩn món ' : 'Mở bán ') + item.name,
+      { archived: before }, { archived });
     saveToStorage('CATALOG_UPDATED');
+  }
+
+  function updateCatalogRecipe(id, expected, entries) {
+    const item = state.menuItems.find(product => product.id === id);
+    if (!item || JSON.stringify(item.bomBaseM) !== JSON.stringify(expected) ||
+        !Array.isArray(entries) || !entries.length || entries.length > 30) return null;
+    const used = new Set();
+    const recipe = [];
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') return null;
+      const { rawId, qty, isSugarAdjustable } = entry;
+      const raw = getRawMaterialById(rawId);
+      if (!raw || used.has(rawId) || !Number.isFinite(qty) || qty < 0.01 || qty > 100000 ||
+          Math.abs(qty * 100 - Math.round(qty * 100)) > 1e-8 || typeof isSugarAdjustable !== 'boolean') return null;
+      used.add(rawId);
+      const existing = item.bomBaseM.find(line => line.rawId === rawId);
+      recipe.push({ ...existing, rawId, qty, isSugarAdjustable, unit:raw.recipeUnit });
+    }
+    const before = item.bomBaseM;
+    item.bomBaseM = recipe;
+    addAuditLog('Quản lý cửa hàng', 'MANAGER', 'UPDATE_CATALOG_RECIPE', id, 'Sửa định lượng món ' + item.name, { recipe:before }, { recipe });
+    saveToStorage('CATALOG_UPDATED');
+    return item;
   }
 
   function updateIngredientProfile(id, input) {
@@ -3503,7 +3588,17 @@
     return raw;
   }
 
-  function saveStoreSettings(settings) {
+  const settingDefaults = { storeName: 'Quầy Cà Phê', branchName: 'CN01 · Nguyễn Huệ', bankBin: '', bankAccount: '',
+    bankOwner: '', bankName: '', tagline: '', chipCount: 30, minPrepMinutes: 4 };
+
+  function saveStoreSettings(settings, expected) {
+    const current = { ...settingDefaults, ...state.storeSettings };
+    if (expected) {
+      for (const field of Object.keys(settings)) {
+        if (!Object.hasOwn(settingDefaults, field) || !Object.hasOwn(expected, field) || String(current[field]) !== String(expected[field])) return null;
+      }
+      settings = { ...current, ...settings };
+    }
     const normalized = {};
     for (const [field, limit] of Object.entries({ storeName: 80, branchName: 80, bankBin: 6, bankAccount: 19, bankOwner: 80, bankName: 60, tagline: 100 })) {
       normalized[field] = String(settings?.[field] || '').trim().slice(0, limit);
@@ -3516,7 +3611,13 @@
         !Number.isInteger(normalized.chipCount) || normalized.chipCount < 1 || normalized.chipCount > 99 ||
         !Number.isInteger(normalized.minPrepMinutes) || normalized.minPrepMinutes < 1 || normalized.minPrepMinutes > 60 ||
         state.completedOrders.some(order => ['PREPARING', 'READY'].includes(order.pickupStatus) && order.buzzerNumber > normalized.chipCount)) return null;
+    const fields = Object.keys(normalized).filter(field => current[field] !== normalized[field]);
+    const auditFields = value => Object.fromEntries(fields.map(field => [
+      field, ['bankBin', 'bankAccount', 'bankOwner'].includes(field) ? (value[field] ? 'Đã cấu hình' : 'Chưa cấu hình') : value[field]
+    ]));
     state.storeSettings = normalized;
+    if (fields.length) addAuditLog('Quản trị viên', 'ADMIN', 'SAVE_STORE_SETTINGS', 'STORE_SETTINGS',
+      'Lưu cài đặt cửa hàng (' + fields.join(', ') + ')', auditFields(current), auditFields(normalized));
     saveToStorage('SETTINGS_UPDATED');
     return normalized;
   }
@@ -3560,7 +3661,7 @@
     formatVND: formatVND,
     resetDemoData: resetDemoData,
     pickupEstimate, pickupChipOptions, collectPickup, setOrderPriority, notifyPickup, refundOrder, openShift, publishedOffers, upsertDemoMember, holdCart, restoreHeldCart, deleteHeldCart,
-    activeOffers, saveOffer, updateIngredientProfile, saveCatalogItem, setProductArchived, saveStoreSettings, saveDelivery, acknowledgeLoyalty,
+    activeOffers, saveOffer, updateIngredientProfile, saveCatalogItem, setProductArchived, updateCatalogRecipe, saveStoreSettings, saveDelivery, acknowledgeLoyalty,
 
     // Calculators
     calculateItemRecipeCost: calculateItemRecipeCost,
@@ -3585,12 +3686,14 @@
     updateRawMaterialMarketPrice: updateRawMaterialMarketPrice,
     createPurchaseOrderReceipt: createPurchaseOrderReceipt,
     recordInventoryWasteOrStocktake: recordInventoryWasteOrStocktake,
+    reconcileStocktake,
     bumpKdsTicket: bumpKdsTicket,
     toggleMenuItemOutOfStock: toggleMenuItemOutOfStock,
     toggleRbacPermission: toggleRbacPermission,
     checkPermission: checkPermission,
     updateTaxConfig: updateTaxConfig,
     updateStaffPayroll: updateStaffPayroll,
+    incrementStaffBonus,
     requestVatInvoice: requestVatInvoice,
     addAuditLog: addAuditLog,
     recordCashDrawerRequest: recordCashDrawerRequest

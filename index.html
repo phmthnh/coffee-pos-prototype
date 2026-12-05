@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Quầy Cà Phê · POS &amp; Quản lý</title>
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=14" />
   <link rel="stylesheet" href="workspace.css?v=5" />
-  <link rel="stylesheet" href="operations.css?v=13" />
+  <link rel="stylesheet" href="operations.css?v=14" />
 </head>
 <body>
   <div class="app-shell">
@@ -542,9 +542,9 @@
                   <h3 class="erp-card-title">Báo giá nguyên liệu</h3>
                   <p style="font-size:12px; color:var(--text-secondary);">Ghi giá theo đơn vị tồn kho, kèm nguồn và ngày báo giá. Giá bình quân thay đổi khi nhập kho.</p>
                 </div>
-                <div style="display:flex; gap:8px;">
+                <div class="erp-card-actions">
                   <button type="button" class="btn-touch btn-outline" onclick="window.openPurchaseOrderModal && window.openPurchaseOrderModal()">
-                    <span>📥 + Nhập Kho PO Mới (Cập Nhật Giá Bình Quân)</span>
+                    <span>Nhập kho</span>
                   </button>
                   <button type="button" class="btn-touch btn-accent" onclick="window.openMarketQuote && window.openMarketQuote()">
                     <span>Nhập báo giá</span>
@@ -576,15 +576,16 @@
             <div class="erp-card">
               <div class="erp-card-header">
                 <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-                  <h3 class="erp-card-title">🧪 ĐỊNH LƯỢNG CÔNG THỨC BOM ĐA CẤP (3-TIER RECIPE &amp; DYNAMIC COGS BREAKDOWN)</h3>
+                  <h3 class="erp-card-title">Định lượng và giá vốn theo công thức</h3>
                   <select id="bomProductSelect" class="market-price-input" style="width:250px; text-align:left;" onchange="window.renderBomRecipeBreakdown && window.renderBomRecipeBreakdown()"></select>
                   <select id="bomSizeSelect" class="market-price-input" style="width:110px; text-align:left;" onchange="window.renderBomRecipeBreakdown && window.renderBomRecipeBreakdown()">
                     <option value="S">Size S</option>
                     <option value="M" selected>Size M</option>
                     <option value="L">Size L</option>
                   </select>
+                  <button type="button" class="util-btn" onclick="window.editCatalogRecipe()">Sửa công thức cỡ M</button>
                 </div>
-                <div id="bomSummaryBadges" style="display:flex; gap:10px;"></div>
+                <div id="bomSummaryBadges" class="erp-card-actions"></div>
               </div>
               <div class="erp-table-wrap">
                 <table class="erp-table">
@@ -617,12 +618,12 @@
                   <h3 class="erp-card-title">📦 THỐNG KÊ NHẬP - XUẤT - TỒN KHO &amp; ĐỐI CHIẾU HAO HỤT THỰC TẾ VS. LÝ THUYẾT (AvT VARIANCE)</h3>
                   <p style="font-size:12px; color:var(--text-secondary);">Mỗi ly bán ra tại POS hoặc QR Order tự động trừ tồn kho Lý thuyết theo đúng công thức BOM (Size + % Đường + Topping + Bao bì).</p>
                 </div>
-                <div style="display:flex; gap:8px;">
+                <div class="erp-card-actions">
                   <button type="button" class="btn-touch btn-outline" onclick="window.openPurchaseOrderModal && window.openPurchaseOrderModal()">
-                    <span>📥 + Tạo Phiếu Nhập Kho</span>
+                    <span>Nhập kho</span>
                   </button>
                   <button type="button" class="btn-touch btn-primary" onclick="window.recordWasteSpoilage && window.recordWasteSpoilage()">
-                    <span>⚠️ + Ghi Nhận Xuất Hủy / Hao Hụt Thực Tế</span>
+                    <span>Ghi nhận xuất hủy</span>
                   </button>
                 </div>
               </div>
@@ -696,7 +697,7 @@
               <div class="erp-card-header">
                 <div>
                   <h2 class="erp-card-title">Sổ bán hàng</h2>
-                  <p>Đơn đã ghi nhận trên thiết bị này. Giá vốn và phí được chốt theo từng đơn.</p>
+                  <p>Giao dịch bán và hoàn tiền theo ngày ghi nhận. Giá vốn và phí được chốt theo từng đơn.</p>
                 </div>
                 <button type="button" class="btn-touch btn-outline" onclick="window.exportSalesCsv()">Xuất CSV</button>
               </div>
@@ -710,8 +711,11 @@
               <div class="erp-table-wrap ledger-table">
                 <table class="erp-table"><thead><tr><th>Đơn</th><th>Thời gian</th><th>Kênh bán</th><th>Giảm giá</th><th>VAT ghi nhận</th><th>Tổng thu</th><th>Giá vốn WAC</th></tr></thead><tbody id="ledgerBody"></tbody></table>
               </div>
+              <div class="history-pager" id="ledgerPagination" hidden>
+                <button id="ledgerPrevious" class="util-btn" type="button">Trang trước</button><output id="ledgerPageStatus" aria-live="polite"></output><button id="ledgerNext" class="util-btn" type="button">Trang sau</button>
+              </div>
             </section>
-            <details class="scenario-report"><summary>Dự phóng P&amp;L với dữ liệu mẫu</summary>
+            <details id="pnlScenario" class="scenario-report"><summary>Dự phóng P&amp;L với dữ liệu mẫu</summary>
             <div class="erp-card">
               <div class="erp-card-header">
                 <div>
@@ -797,7 +801,7 @@
                 <label>Số tài khoản nhận tiền<input name="bankAccount" inputmode="numeric" pattern="[0-9]{4,19}" maxlength="19" /></label>
                 <label>Tên chủ tài khoản<input name="bankOwner" maxlength="80" /></label>
                 <p class="form-note">VietQR tạo theo số tiền và nội dung riêng của đơn. Thu ngân đối chiếu tiền đã vào tài khoản trước khi xác nhận.</p>
-                <div class="ops-form-actions"><button type="submit" class="btn-touch btn-primary">Lưu cài đặt</button><output id="storeSettingsStatus" aria-live="polite"></output></div>
+                <div class="ops-form-actions erp-card-actions"><button type="submit" class="btn-touch btn-primary">Lưu cài đặt</button><button id="reloadStoreSettings" type="button" class="btn-touch btn-outline">Tải lại cấu hình</button><output id="storeSettingsStatus" aria-live="polite"></output></div>
               </form>
             </section>
             <section class="erp-card">
@@ -874,9 +878,13 @@
             <div class="erp-card">
               <div class="erp-card-header">
                 <div>
-                  <h3 class="erp-card-title">📜 NHẬT KÝ HỆ THỐNG BẤT BIẾN (IMMUTABLE AUDIT LOGS — BEFORE / AFTER JSON DIFF)</h3>
-                  <p style="font-size:12px; color:var(--text-secondary);">Mọi thao tác nhạy cảm (Hủy món, Sửa giá thị trường NVL, Thay đổi Thuế, Mở két tiền, Chốt ca) đều được lưu vết tự động.</p>
+                  <h3 class="erp-card-title">Nhật ký thao tác</h3>
+                  <p style="font-size:12px; color:var(--text-secondary);">Tra cứu người thực hiện và dữ liệu trước, sau mỗi thay đổi.</p>
                 </div>
+              </div>
+              <div class="ops-filters catalog-controls" id="auditFilters">
+                <label>Ngày<input id="auditDate" type="date"></label>
+                <label>Người thực hiện hoặc thao tác<input id="auditSearch" type="search"></label>
               </div>
               <div class="erp-table-wrap">
                 <table class="erp-table">
@@ -894,6 +902,9 @@
                     <!-- Populated by app.js -->
                   </tbody>
                 </table>
+              </div>
+              <div class="history-pager">
+                <button id="auditPrevious" class="util-btn" type="button">Trang trước</button><output id="auditPageStatus" aria-live="polite"></output><button id="auditNext" class="util-btn" type="button">Trang sau</button>
               </div>
             </div>
           </div>
@@ -1142,11 +1153,11 @@
   <!-- Scripts: Database Seed & Core Calculation Engine + Full Interactive App -->
   <div id="posPrintDocument" aria-hidden="true"></div>
   <script src="vendor/sql-wasm.js"></script>
-  <script src="sql-engine.js?v=9"></script>
-  <script src="db-seed.js?v=13"></script>
+  <script src="sql-engine.js?v=14"></script>
+  <script src="db-seed.js?v=14"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="operations.js?v=13"></script>
-  <script src="cloud-store.js?v=13"></script>
-  <script src="app.js?v=13"></script>
+  <script src="operations.js?v=14"></script>
+  <script src="cloud-store.js?v=14"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

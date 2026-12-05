@@ -25,6 +25,8 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS login_throttle (bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS cafe_shop (id INTEGER PRIMARY KEY CHECK(id = 1), revision INTEGER NOT NULL, last_op TEXT, document TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS cafe_operations (id TEXT PRIMARY KEY, actor TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS cafe_account_audit (id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, actor TEXT NOT NULL,
+    role TEXT NOT NULL, action TEXT NOT NULL, entity TEXT NOT NULL, summary TEXT NOT NULL, beforeJson TEXT NOT NULL, afterJson TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS cafe_order_ledger (id TEXT PRIMARY KEY, actor TEXT NOT NULL, created_at TEXT NOT NULL,
     total INTEGER NOT NULL, payment TEXT NOT NULL, channel TEXT NOT NULL, chip INTEGER, document TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS cafe_fulfillment_events (id TEXT PRIMARY KEY, order_id TEXT NOT NULL, actor TEXT NOT NULL,
@@ -63,6 +65,24 @@ function resetRegister(template) {
 }
 
 function project(shop, register, actor) {
+  if (actor.role === 'BARISTA') {
+    const { storeName, branchName, chipCount, minPrepMinutes } = shop.storeSettings || {};
+    return {
+      storeSettings: { storeName, branchName, chipCount, minPrepMinutes },
+      activeCart: { items: [], channel:'DINE_IN' }, heldOrders: [],
+      rawMaterials: [], modifiers: { iceLevels:shop.modifiers.iceLevels }, loyaltyMembers: [],
+      menuItems: shop.menuItems.map(({ id, name, iconType, prices, photoUrl, archived, isOutOfStock }) =>
+        ({ id, name, iconType, prices, photoUrl, archived, isOutOfStock })),
+      vouchers: shop.vouchers,
+      kdsTickets: shop.kdsTickets, kdsCompletedHistory: shop.kdsCompletedHistory || [],
+      completedOrders: shop.completedOrders.filter(order => ['PREPARING','READY'].includes(order.pickupStatus))
+        .map(({ id, orderNumber, buzzerNumber, estimatedReadyAt, pickupStatus, pickupNotifiedAt, priority, items, channel }) =>
+          ({ id, orderNumber, buzzerNumber, estimatedReadyAt, pickupStatus, pickupNotifiedAt, priority, channel,
+            items: items?.map(({ itemId, name, size, qty, sugar, ice, toppings, note }) =>
+              ({ itemId, name, size, qty, sugar, ice, toppings, note })) })),
+      delivery: {}, auditLogs: [], taxConfig: {}, shiftInfo: {}
+    };
+  }
   const { registers, activeCart, heldOrders, loyaltyMembers, vatInvoicesIssued, ...possible } = shop;
   const view = { ...possible, activeCart: register.cart, heldOrders: register.held, loyaltyMembers: [], vatInvoicesIssued: [] };
   if (!managers.includes(actor.role)) {
@@ -76,15 +96,6 @@ function project(shop, register, actor) {
     view.completedOrders = view.completedOrders.map(({ accountingCogs, marketCogs, channelCommission, paymentMdrFee, ...order }) =>
       ({ ...order, items: order.items?.map(({lineAccountingCogs,lineMarketCogs,...item}) => item) }));
   }
-  if (actor.role === 'BARISTA') {
-    view.storeSettings = { storeName: view.storeSettings?.storeName, branchName: view.storeSettings?.branchName,
-      chipCount: view.storeSettings?.chipCount, minPrepMinutes: view.storeSettings?.minPrepMinutes };
-    view.completedOrders = view.completedOrders.filter(order => ['PREPARING','READY'].includes(order.pickupStatus))
-      .map(({ id, orderNumber, buzzerNumber, estimatedReadyAt, pickupStatus, pickupNotifiedAt, priority, items, channel }) => ({ id, orderNumber, buzzerNumber, estimatedReadyAt, pickupStatus, pickupNotifiedAt, priority, items, channel }));
-    view.delivery = {};
-    view.shiftInfo = { shiftCode:'', cashierName:'', openingFloatCash:0, cashSalesToday:0, vietQrSalesToday:0,
-      cardSalesToday:0, eWalletSalesToday:0, cashInDrawerExpected:0 };
-  }
   if (actor.role !== 'ADMIN') view.auditLogs = [];
   view.taxConfig = { ...view.taxConfig };
   delete view.taxConfig.managerOverridePin;
@@ -97,9 +108,10 @@ const permissions = {
   addToCart: staff, updateCartItem: staff, removeCartItem: staff, setCartMeta: staff, clearCart: staff, holdCart: staff,
   restoreHeldCart: staff, deleteHeldCart: staff, checkoutActiveCart: staff, splitCheckout: staff,
   bumpKdsTicket: kitchen, collectPickup: roles, notifyPickup: roles, setOrderPriority: roles, refundOrder: staff, openShift: staff, saveDelivery: staff,
-  saveOffer: managers, saveCatalogItem: managers, setProductArchived: managers,
+  saveOffer: managers, saveCatalogItem: managers, setProductArchived: managers, updateCatalogRecipe: managers,
   updateRawMaterialMarketPrice: managers, createPurchaseOrderReceipt: managers, recordInventoryWasteOrStocktake: managers,
-  updateIngredientProfile: managers, updateStaffPayroll: managers, toggleMenuItemOutOfStock: managers, closeShiftZReport: staff,
+  reconcileStocktake: managers, updateIngredientProfile: managers, updateStaffPayroll: managers, incrementStaffBonus: managers,
+  toggleMenuItemOutOfStock: managers, closeShiftZReport: staff,
   saveStoreSettings: ['ADMIN'], updateTaxConfig: ['ADMIN'], recordCashDrawerRequest: staff
 };
 
@@ -172,9 +184,20 @@ export async function createStore(database, bootstrapKey) {
     return snapshot();
   };
 
-  function view({ revision, shop }, actor) {
+  async function view({ revision, shop }, actor) {
     const draft = (Object.hasOwn(shop.registers,actor.username) && shop.registers[actor.username]) || resetRegister(shop.activeCart);
-    return { actor, revision, draftVersion: draft.version, state: project(shop, draft, actor) };
+    const state = project(shop, draft, actor);
+    if (actor.role === 'ADMIN') {
+      const { rows } = await run('SELECT * FROM cafe_account_audit ORDER BY rowid DESC');
+      state.auditLogs = [...rows, ...state.auditLogs].sort((a,b) => b.timestamp.localeCompare(a.timestamp));
+    }
+    return { actor, revision, draftVersion: draft.version, state };
+  }
+
+  function accountAudit(actor, action, entity, before, after) {
+    const timestamp = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+    return statement('INSERT INTO cafe_account_audit VALUES (?,?,?,?,?,?,?,?,?)', 'ACCOUNT-' + randomUUID(), timestamp,
+      actor.username, actor.role, action, entity, 'Cập nhật tài khoản ' + entity, JSON.stringify(before), JSON.stringify(after));
   }
 
   async function authenticate(request) {
@@ -210,7 +233,7 @@ export async function createStore(database, bootstrapKey) {
       statement('DELETE FROM staff_sessions WHERE expires_at<=?', now),
       statement('INSERT INTO staff_sessions VALUES (?,?,?)', tokenHash(token), username, now + 12*3600000)
     ]);
-    return { token, ...view(await snapshot(), { username, role: account.role }) };
+    return { token, ...await view(await snapshot(), { username, role: account.role }) };
   }
 
   async function perform(actor, body) {
@@ -294,9 +317,20 @@ export async function createStore(database, bootstrapKey) {
       } else if (name === 'openShift') {
         result = engine.openShift(args[0], actor.username);
       } else if (name === 'refundOrder') {
-        if (typeof args[2] !== 'boolean') throw error('Yêu cầu hoàn tiền không hợp lệ.');
+        if (typeof args[2] !== 'boolean' || (args[3] !== undefined && typeof args[3] !== 'boolean')) throw error('Yêu cầu hoàn tiền không hợp lệ.');
         if (args[2] && !managers.includes(actor.role)) throw error('Cần quyền quản lý để ghi nhận hoàn tiền.',403);
-        result = engine.refundOrder(args[0], args[1], args[2]);
+        result = engine.refundOrder(args[0], args[1], args[2], args[3]);
+      } else if (name === 'createPurchaseOrderReceipt') {
+        if (!args[0] || (args[0].receiptId !== undefined && !uuid.test(args[0].receiptId))) throw error('Mã phiếu nhập không hợp lệ.');
+        result = engine.createPurchaseOrderReceipt(args[0]);
+      } else if (name === 'saveStoreSettings') {
+        const [settings, expected] = args;
+        if (!settings || typeof settings !== 'object' || Array.isArray(settings) ||
+            (shop.storeSettings && (!expected || typeof expected !== 'object' || Array.isArray(expected)))) {
+          throw error('Tải lại giao diện để lưu cài đặt với dữ liệu mới nhất.',409);
+        }
+        result = engine.saveStoreSettings(settings, expected);
+        if (!result) throw error('Cài đặt không hợp lệ hoặc vừa đổi trên máy khác. Tải lại biểu mẫu rồi kiểm tra trước khi lưu.',409);
       } else if (name === 'saveDelivery') {
         const patch = {};
         for (const field of ['status','partnerCode','recipient','phone','address','courier','note']) {
@@ -385,7 +419,13 @@ export async function createStore(database, bootstrapKey) {
       await run('DELETE FROM staff_sessions WHERE token_hash=?', tokenHash(request.headers.authorization.slice(7)));
       return {status:200,data:{ready:true}};
     }
-    if (method === 'GET' && path === '/store') return {status:200,data:view(await snapshot(),actor)};
+    if (method === 'GET' && path === '/store') {
+      const known = new URL(request.url, 'http://localhost').searchParams.get('revision');
+      if (known !== null && /^\d+$/.test(known) && Number((await first('SELECT revision FROM cafe_shop WHERE id=1'))?.revision) === Number(known)) {
+        return { status:200, data:{ unchanged:true } };
+      }
+      return {status:200,data:await view(await snapshot(),actor)};
+    }
     if (method === 'POST' && path === '/store') return {status:200,data:await perform(actor,await body())};
     if (path.startsWith('/accounts')) {
       if (actor.role !== 'ADMIN') throw error('Cần quyền quản trị tài khoản.',403);
@@ -396,18 +436,36 @@ export async function createStore(database, bootstrapKey) {
         if (!loginName.test(username) || username === '__proto__' || !roles.includes(input.role) || typeof input.password!=='string' ||
             input.password.length<12 || input.password.length>200 || username === 'admin') throw error('Kiểm tra tên tài khoản, vai trò và mật khẩu từ 12 ký tự.');
         if (await first('SELECT username FROM staff_accounts WHERE username=?',username)) throw error('Tên tài khoản đã có.',409);
-        await run('INSERT INTO staff_accounts (username,password_hash,role) VALUES (?,?,?)',username,encodePassword(input.password),input.role);
+        try {
+          await database.batch([
+            statement('INSERT INTO staff_accounts (username,password_hash,role) VALUES (?,?,?)', username, encodePassword(input.password), input.role),
+            accountAudit(actor, 'CREATE_STAFF_ACCOUNT', username, {}, { role:input.role, enabled:true }),
+            statement('UPDATE cafe_shop SET revision=revision+1 WHERE id=1')
+          ], 'write');
+        } catch (failure) {
+          if (await first('SELECT username FROM staff_accounts WHERE username=?',username)) throw error('Tên tài khoản đã có.',409);
+          throw failure;
+        }
         return {status:201,data:{ready:true}};
       }
       const target=path.match(/^\/accounts\/([a-z0-9_.-]{3,32})$/)?.[1];
       if (target && method === 'PATCH') {
         if (target === 'admin' || target === actor.username) throw error('Không thể khóa tài khoản khởi tạo hoặc tài khoản đang dùng.',409);
-        const { enabled } = await body();
-        if (typeof enabled !== 'boolean') throw error('Trạng thái tài khoản không hợp lệ.');
+        const { enabled, role, password } = await body();
+        if ((enabled !== undefined && typeof enabled !== 'boolean') || (role !== undefined && !roles.includes(role)) ||
+            (password !== undefined && (typeof password !== 'string' || password.length < 12 || password.length > 200)) ||
+            [enabled, role, password].every(value => value === undefined)) throw error('Kiểm tra trạng thái, vai trò và mật khẩu của tài khoản.');
+        const current = await first('SELECT role,enabled FROM staff_accounts WHERE username=?',target);
+        if (!current) throw error('Không tìm thấy tài khoản.',404);
+        const patch = { ...(enabled !== undefined && { enabled }), ...(role !== undefined && { role }),
+          ...(password !== undefined && { passwordChanged:true }) };
         await database.batch([
-          statement('UPDATE staff_accounts SET enabled=? WHERE username=?',Number(enabled),target),
-          statement('DELETE FROM staff_sessions WHERE username=?',target)
-        ]);
+          statement('UPDATE staff_accounts SET enabled=COALESCE(?,enabled),role=COALESCE(?,role),password_hash=COALESCE(?,password_hash) WHERE username=?',
+            enabled === undefined ? null : Number(enabled), role ?? null, password === undefined ? null : encodePassword(password), target),
+          statement('DELETE FROM staff_sessions WHERE username=?',target),
+          accountAudit(actor, 'UPDATE_STAFF_ACCOUNT', target, { role:current.role, enabled:Boolean(current.enabled) }, patch),
+          statement('UPDATE cafe_shop SET revision=revision+1 WHERE id=1')
+        ], 'write');
         return {status:200,data:{ready:true}};
       }
     }
