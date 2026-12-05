@@ -15,28 +15,97 @@
   const labels = { coffee:'Cà phê', tea:'Trà', freeze:'Đá xay', bakery:'Bánh' };
   const ice = { NORMAL:'Đá thường', LESS:'Ít đá', NONE:'Không đá', SEPARATE:'Đá riêng' };
   const descriptions = {
-    'MN-01':'Hương cà phê phin đậm hòa với vị ngọt dịu của sữa đặc. Khuấy đều trước khi uống để hai lớp hòa quyện.',
-    'MN-02':'Cà phê phin dùng với đá, giữ vị cà phê rõ và hậu vị đậm.',
-    'MN-03':'Vị sữa nổi bật với một lớp cà phê thơm, thích hợp khi bạn muốn vị cà phê nhẹ hơn.',
-    'MN-04':'Cà phê phin với hương hạnh nhân, cân bằng giữa vị rang và vị béo.',
-    'MN-05':'Cà phê phin kết hợp kem sữa cho vị cà phê đậm và lớp kem mịn.',
-    'MN-06':'Cà phê và sô-cô-la kết hợp cùng thạch cà phê, thêm kết cấu cho mỗi ngụm.',
-    'MN-07':'Cà phê với sữa và vị caramel. Các lớp sữa và cà phê hòa lại khi khuấy.',
-    'MN-08':'Trà sen với hạt sen và kem macchiato, vị trà thanh đi cùng lớp kem béo.',
-    'MN-09':'Trà sen với củ năng giòn, vị trà nhẹ và kết cấu sần sật.',
-    'MN-10':'Trà đào kết hợp cam và hương sả, vị chua ngọt tươi mát.',
-    'MN-11':'Trà vị đào dùng với miếng đào và thạch đào.',
-    'MN-12':'Trà vị vải với hương hoa hồng và thạch, thơm nhẹ và dễ uống.',
-    'MN-13':'Vị trà xanh kết hợp nền sữa. Hỏi thu ngân về lựa chọn đậu đỏ hoặc matcha latte.',
-    'MN-14':'Trà sữa ô long có hương rang và trân châu trắng.',
-    'MN-15':'Trà xanh đá xay với thạch trà xanh và kem whipping.',
-    'MN-16':'Cà phê phin đá xay vị caramel, kết hợp thạch cà phê.',
-    'MN-17':'Đá xay bánh Oreo với vị kem và vụn bánh.',
-    'MN-18':'Sô-cô-la đá xay có vị cacao đậm, dùng lạnh.',
-    'MN-19':'Bánh mì que với nhân pa-tê, nhỏ gọn để dùng kèm đồ uống.',
-    'MN-20':'Bánh mì với lựa chọn thịt nướng hoặc gà xé phô mai. Hỏi thu ngân về nhân đang có.',
-    'MN-21':'Croissant bơ tỏi và phô mai tan chảy, dùng ấm.',
-    'MN-22':'Bánh tráng miệng với lựa chọn phô mai chanh dây hoặc mousse cacao. Hỏi thu ngân về vị đang có.'
+    'MN-01': [
+      'Cà phê phin đậm, thơm mùi rang, hòa cùng vị béo ngọt của sữa đặc.',
+      'Thử một ngụm trước rồi khuấy đều. Khi hai lớp hòa vào nhau, vị sữa tròn hơn và hương cà phê vẫn còn ở hậu vị.'
+    ],
+    'MN-02': [
+      'Phin đen dùng với đá cho hương rang rõ, vị đắng gọn và hậu vị cà phê đậm.',
+      'Nếu thích vị phin nổi bật, bạn có thể nhờ thu ngân giảm đường. Món này hợp dùng cùng bánh mì que pa-tê.'
+    ],
+    'MN-03': [
+      'Sữa tươi và sữa đặc tạo nền béo ngọt, trên cùng là lớp cà phê phin thơm nhẹ.',
+      'Khuấy đều để vị sữa và cà phê hòa quyện. Đây là lựa chọn dễ uống nếu bạn thích hương cà phê nhưng muốn vị nhẹ hơn phin sữa.'
+    ],
+    'MN-04': [
+      'Phindi hạnh nhân có hương rang của cà phê, vị béo êm của sữa và hương hạnh nhân thoảng nhẹ.',
+      'Hương hạnh nhân rõ hơn khi khuấy đều. Một miếng croissant ấm là món ăn kèm hợp vị.'
+    ],
+    'MN-05': [
+      'Cà phê phin gặp lớp kem sữa mịn và vị ngọt tròn của sữa đặc.',
+      'Thử nhấp qua lớp kem để cảm nhận hai vị riêng, hoặc khuấy đều nếu bạn muốn vị cà phê và sữa cân bằng trong cả ly.'
+    ],
+    'MN-06': [
+      'Hương cà phê phin hòa với vị sô-cô-la, xen giữa là thạch cà phê dai mềm.',
+      'Vị cacao làm ly cà phê thêm đậm, còn từng miếng thạch tạo cảm giác nhai vui miệng. Hợp với người thích cà phê theo kiểu món tráng miệng.'
+    ],
+    'MN-07': [
+      'Cà phê và sữa tươi dùng lạnh, với hương caramel ngọt thơm ở hậu vị.',
+      'Khuấy nhẹ để các lớp hòa vào nhau. Vị sữa làm dịu cà phê, còn caramel tạo điểm nhấn thơm ngọt.'
+    ],
+
+    'MN-08': [
+      'Nền trà ô long thanh, hạt sen bùi và lớp kem macchiato béo nhẹ, thoảng vị mặn.',
+      'Nhấp một ngụm qua lớp kem trước khi khuấy để cảm nhận vị trà và kem rõ hơn. Hạt sen tạo điểm nhấn bùi mềm khi nhai.'
+    ],
+    'MN-09': [
+      'Trà ô long thanh nhẹ kết hợp với kem macchiato và củ năng giòn sần sật.',
+      'Củ năng làm từng ngụm có thêm độ giòn, trong khi lớp kem cho hậu vị béo nhẹ. Hợp nếu bạn thích trà sen có kết cấu rõ.'
+    ],
+    'MN-10': [
+      'Hồng trà thơm sả kết hợp vị đào ngọt và nét chua nhẹ của cam.',
+      'Hương sả thoảng nhẹ khi nhấp, vị cam đọng lại sau cùng. Miếng đào giòn làm ly trà thêm tươi mát.'
+    ],
+    'MN-11': [
+      'Vị đào dịu trên nền trà thanh, có cả miếng đào và thạch đào.',
+      'Miếng đào giòn nhẹ đi cùng thạch mềm dai. Hợp nếu bạn muốn một ly trà trái cây dịu vị.'
+    ],
+    'MN-12': [
+      'Hồng trà kết hợp vị vải ngọt thanh, hương hoa hồng thoang thoảng và thạch vải.',
+      'Hương hoa hồng thoảng qua trước, theo sau là vị vải ngọt nhẹ. Thạch vải mềm dai để nhấm nháp cùng trà.'
+    ],
+    'MN-13': [
+      'Trà xanh có vị chát nhẹ, hòa cùng nền sữa êm và béo.',
+      'Bản đậu đỏ thêm vị bùi và kết cấu mềm, còn matcha latte làm nổi bật vị trà xanh và sữa. Hỏi thu ngân về phiên bản đang có.'
+    ],
+    'MN-14': [
+      'Ô long nướng có hương rang rõ, hòa vào nền sữa béo cùng trân châu trắng giòn nhẹ.',
+      'Nếu thích hương ô long nổi bật hơn, bạn có thể nhờ thu ngân giảm đường. Trân châu trắng mang lại cảm giác sần sật khi nhai.'
+    ],
+
+    'MN-15': [
+      'Matcha xay cùng đá cho vị trà xanh rõ, đi kèm thạch trà xanh và lớp kem whipping.',
+      'Đá xay mịn, thạch dai nhẹ và kem béo tạo ba lớp kết cấu khác nhau. Vị trà xanh chát dịu giúp cân bằng phần kem.'
+    ],
+    'MN-16': [
+      'Cà phê phin đá xay với hương caramel thơm ngọt và thạch cà phê.',
+      'Đá xay cho cảm giác mát mịn, còn thạch cà phê làm rõ hơn hương rang khi nhai. Hợp nếu bạn thích vị cà phê đậm trong món đá xay.'
+    ],
+    'MN-17': [
+      'Bánh Oreo xay cùng nền sữa kem cho vị bánh quy cacao và vị kem ngọt dịu.',
+      'Vụn bánh nhỏ xen trong phần đá xay mịn. Đây là lựa chọn hợp khi bạn muốn gọi một thức uống có vị như món tráng miệng.'
+    ],
+    'MN-18': [
+      'Sô-cô-la đá xay có vị cacao rõ, nền sữa béo mịn và thạch sô-cô-la.',
+      'Vị cacao giữ được độ đậm khi uống lạnh, còn thạch giúp ly đá xay có thêm phần dai mềm.'
+    ],
+
+    'MN-19': [
+      'Bánh mì que vỏ mỏng giòn, nhân pa-tê mềm béo theo kiểu Hải Phòng.',
+      'Dùng ấm để cảm nhận phần vỏ giòn và nhân bùi rõ hơn. Bánh nhỏ gọn, hợp ăn nhẹ cùng một ly phin đen hoặc phin sữa.'
+    ],
+    'MN-20': [
+      'Bánh mì vỏ giòn với lựa chọn thịt nướng đậm vị hoặc gà xé phô mai béo nhẹ.',
+      'Chọn thịt nướng nếu bạn thích hương nướng rõ, hoặc gà xé phô mai nếu muốn vị mềm béo. Thu ngân sẽ báo loại nhân đang có.'
+    ],
+    'MN-21': [
+      'Croissant nhiều lớp, thơm bơ tỏi và có phần phô mai tan chảy khi dùng ấm.',
+      'Phần vỏ giòn xốp đi cùng nhân béo mặn. Món này hợp ăn kèm cà phê phin hoặc một ly trà trái cây thanh nhẹ.'
+    ],
+    'MN-22': [
+      'Phô mai chanh dây có vị chua thơm, còn mousse cacao mềm mịn với hậu vị sô-cô-la.',
+      'Cả hai lựa chọn đều dùng lạnh. Vị chanh dây hợp với trà trái cây, còn mousse cacao hợp với cà phê đậm. Hỏi thu ngân về vị đang có.'
+    ]
   };
   const fallbackDescription = {
     coffee:'Khám phá vị cà phê tại quầy. Thu ngân có thể tư vấn cỡ ly và cách pha phù hợp.',
@@ -88,7 +157,8 @@
   }
 
   function productDescription(item) {
-    return item.description || descriptions[item.id] || fallbackDescription[item.iconType] || '';
+    const custom = typeof item.description === 'string' ? item.description.trim() : '';
+    return custom ? [custom] : descriptions[item.id] || [fallbackDescription[item.iconType] || ''];
   }
 
   function promotionSlides() {
@@ -96,7 +166,7 @@
     if (!items.length) return [];
     const allowVideo = !matchMedia('(prefers-reduced-motion: reduce)').matches &&
       featuredClipItems.every(id => menu.some(item => item.id === id && !item.photoUrl));
-    const photos = items.map(item => ({ item, title:item.name, description:productDescription(item) }));
+    const photos = items.map(item => ({ item, title:item.name, description:productDescription(item)[0] }));
     if (allowVideo) {
       photos.unshift({ video:true, item:items[0], title:'Hương vị tại quầy', description:'Cà phê, trà và đá xay.' });
     }
@@ -194,7 +264,9 @@
     $('customerProductCategory').textContent = labels[selected.iconType] || '';
     $('customerProductTitle').textContent = selected.name;
     $('customerProductPrice').textContent = formatPrice(selected);
-    $('customerProductDescription').textContent = productDescription(selected);
+    const [summary, detail = ''] = productDescription(selected);
+    $('customerProductDescription').textContent = summary;
+    $('customerProductDetail').textContent = detail;
     dialog.showModal();
   };
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });

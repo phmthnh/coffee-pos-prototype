@@ -309,6 +309,34 @@ test('UI: menu giới thiệu vừa điện thoại và liên kết cũ chuyển
   assert.deepEqual(errors, []);
 });
 
+test('UI: 22 món có giới thiệu riêng và ưu tiên mô tả do quản lý lưu', async t => {
+  const { admin, call, op, state, visit } = await browserFixture(t);
+  const { menu } = await call('/catalog');
+  const { page, errors } = await visit('/customer.html', { width:420 });
+  const dialog = page.locator('#customerProduct');
+  const introductions = new Set();
+  assert.equal(menu.length, 22);
+  for (const item of menu) {
+    await page.locator('[data-item="' + item.id + '"]').click();
+    await dialog.getByRole('heading', { name:item.name, exact:true }).waitFor();
+    const summary = await dialog.locator('#customerProductDescription').textContent();
+    const detail = await dialog.locator('#customerProductDetail').textContent();
+    assert.ok(summary.length > 35 && detail.length > 35, item.id);
+    introductions.add(summary);
+    await dialog.getByRole('button', { name:'Đóng' }).click();
+  }
+  assert.equal(introductions.size, menu.length);
+
+  const item = (await state(admin)).menuItems[0];
+  const description = 'Mô tả do quản lý viết cho món kiểm thử.';
+  await op(admin, 'saveCatalogItem', [{ name:item.name, sku:item.sku, prices:item.prices, iconType:item.iconType, description }, item.id]);
+  await page.reload();
+  await page.locator('[data-item="' + item.id + '"]').click();
+  assert.equal(await dialog.locator('#customerProductDescription').textContent(), description);
+  assert.equal(await dialog.locator('#customerProductDetail').textContent(), '');
+  assert.deepEqual(errors, []);
+});
+
 test('UI: quảng bá khi quầy trống, thoát bằng chạm hoặc khi thu ngân nhập món', async t => {
   const { account, add, call, visit } = await browserFixture(t);
   const { token } = await account('CASHIER');
