@@ -383,21 +383,24 @@
       return `
         <article class="product-touch-card${item.isOutOfStock ? ' sold-out' : ''}"
           data-product-id="${escapeHtml(item.id)}" oncontextmenu="window.onProductCardContextMenu(event, '${item.id}')">
-          <button type="button" class="product-select" onclick="window.quickAddProduct('${item.id}', 'M')" ${item.isOutOfStock ? 'disabled' : ''}>
-            <span class="product-media">${menuPhoto(item, 'menu-photo')}</span>
-            <span class="product-copy">
-              <span class="product-title">${escapeHtml(item.name)}</span>
-              <span class="product-price-range">${item.isOutOfStock ? 'Hết hàng' : (item.iconType === 'bakery' ? '' : 'Từ ') + formatVND(price)}</span>
-            </span>
-            <span class="product-add" aria-hidden="true">+</span>
-          </button>
-          <button type="button" class="product-actions" aria-label="Thao tác món ${escapeHtml(item.name)}"
-            onclick="window.openTouchContextMenuForButton(event, 'PRODUCT', '${item.id}')">⋯</button>
+          <span class="product-media">${menuPhoto(item, 'menu-photo')}</span>
+          <div class="product-copy">
+            <h2 class="product-title">${escapeHtml(item.name)}</h2>
+            <p class="product-price-range">${item.isOutOfStock ? 'Hết hàng' : (item.iconType === 'bakery' ? '' : 'Từ ') + formatVND(price)}</p>
+          </div>
+          <div class="product-controls">
+            <button type="button" class="product-select" aria-label="Chọn món ${escapeHtml(item.name)}" aria-haspopup="dialog"
+              onclick="window.quickAddProduct('${item.id}', 'M')" ${item.isOutOfStock ? 'disabled' : ''}>Chọn món</button>
+            <button type="button" class="product-actions" aria-label="Thao tác món ${escapeHtml(item.name)}"
+              onclick="window.openTouchContextMenuForButton(event, 'PRODUCT', '${item.id}')">⋯</button>
+          </div>
         </article>`;
     }).join('');
   }
 
   function showItemEditor(itemId, options = {}) {
+    const editor = $('itemEditor');
+    if (editor.open) return false;
     const st = window.FnBDB.getState();
     const product = st.menuItems.find(item => item.id === itemId);
     if (!product || product.archived || product.isOutOfStock) {
@@ -408,7 +411,7 @@
     const drink = product.iconType !== 'bakery';
     const checked = (value, currentValue) => value === currentValue ? ' checked' : '';
     const radioGroup = (title, name, entries, selected) => `
-      <fieldset><legend>${title}</legend><div class="editor-choices">
+      <fieldset><legend>${title}</legend><div class="editor-choices" data-choice="${name}">
         ${entries.map(entry => `<label><input type="radio" name="${name}" value="${entry.code}"${checked(entry.code, selected)} />
           <span>${escapeHtml(entry.label)}${entry.detail ? `<small>${escapeHtml(entry.detail)}</small>` : ''}</span></label>`).join('')}
       </div></fieldset>`;
@@ -436,7 +439,7 @@
       <label class="editor-note">Ghi chú pha chế<textarea name="note" maxlength="250" rows="2" placeholder="Ví dụ: để đá riêng">${escapeHtml(current.note || '')}</textarea></label>`;
     uiState.editor = { product, ...options };
     updateItemEditorTotal();
-    $('itemEditor').showModal();
+    editor.showModal();
     return true;
   }
 
@@ -462,7 +465,6 @@
     const editor = $('itemEditor');
     const form = $('itemEditorForm');
     $('itemEditorClose').onclick = $('itemEditorCancel').onclick = () => editor.close();
-    editor.addEventListener('click', event => { if (event.target === editor) editor.close(); });
     form.addEventListener('input', updateItemEditorTotal);
     form.addEventListener('submit', function (event) {
       event.preventDefault();
