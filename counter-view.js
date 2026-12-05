@@ -88,8 +88,9 @@
       const list = $('customerOrderItems');
       list.innerHTML = (display?.items || []).map(item => {
         const options = itemModifiers(item);
-        return `<div class="basket-line"><div><strong>${Number(item.qty)} × ${escapeHtml(item.name)}</strong>
-          ${options ? '<small>' + escapeHtml(options) + '</small>' : ''}</div><strong>${formatVND(item.lineTotal)}</strong></div>`;
+        return `<div class="customer-order-line"><div><strong>${escapeHtml(item.name)}</strong>
+          ${options ? '<small>' + escapeHtml(options) + '</small>' : ''}</div>
+          <span aria-label="Số lượng ${Number(item.qty)}">${Number(item.qty)}</span><strong>${formatVND(item.lineTotal)}</strong></div>`;
       }).join('');
       const payment = $('cfdPaymentCard');
       payment.hidden = !['PENDING', 'PAID'].includes(display?.phase);
@@ -105,9 +106,12 @@
       if (memberDiscount) rows.push(['Chiết khấu thành viên', memberDiscount, true]);
       if (!memberDiscount || otherDiscount) rows.push([memberDiscount ? 'Chiết khấu khác' : 'Chiết khấu', otherDiscount, true]);
       if (taxAmount) rows.push([taxIncluded ? 'Thuế đã gồm trong giá' : 'Thuế', taxAmount, false]);
+      const paid = display?.phase === 'PAID';
+      if (paid) rows.push(['Đã thanh toán', total, false]);
       $('customerPriceBreakdown').innerHTML = rows.map(([label, amount, discount]) => `<div>
         <dt>${escapeHtml(label)}</dt><dd class="${discount && amount ? 'customer-savings' : ''}">${discount && amount ? '−' : ''}${formatVND(amount)}</dd></div>`).join('');
-      $('customerOrderTotal').textContent = formatVND(total);
+      $('customerTotalLabel').textContent = paid ? 'Còn phải trả' : 'Tổng thanh toán';
+      $('customerOrderTotal').textContent = formatVND(paid ? 0 : total);
     };
   }
 

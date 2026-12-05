@@ -6,8 +6,8 @@ import { fixture, listen } from './fixture.mjs';
 
 const root = new URL('../', import.meta.url);
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
-  '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml' };
-const appAsset = /^\/(?:[\w-]+\.(?:html|js|css)|(?:assets|vendor)\/(?:[\w-]+\/)*[\w.-]+\.(?:js|wasm|webp|png|svg))$/;
+  '.wasm': 'application/wasm', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.mp4':'video/mp4' };
+const appAsset = /^\/(?:[\w-]+\.(?:html|js|css)|(?:assets|vendor)\/(?:[\w-]+\/)*[\w.-]+\.(?:js|wasm|webp|png|svg|mp4))$/;
 const appApi = 'http://127.0.0.1:8791';
 
 async function serveApp(request, response) {
@@ -37,7 +37,7 @@ export async function browserFixture(t, options) {
   const origin = await listen(t, serveApp);
   const api = await fixture(t, { ...options, origin });
 
-  async function visit(path = '/', { token, width = 1450, print = false } = {}) {
+  async function visit(path = '/', { token, width = 1450, print = false, clock = false } = {}) {
     const context = await browser.newContext({ viewport: { width, height: 920 } });
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
@@ -58,6 +58,7 @@ export async function browserFixture(t, options) {
       }
     }, { token, print });
     const page = await context.newPage();
+    if (clock) await page.clock.install();
     page.setDefaultTimeout(10000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));

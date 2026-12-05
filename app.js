@@ -533,7 +533,7 @@
     }));
     const selectedToppings = new Set((current.toppings || []).map(topping => topping.id));
     $('itemEditorTitle').textContent = product.name;
-    $('itemEditorMode').textContent = options.requestId ? 'Khách muốn thử · Xác nhận tùy chọn' : options.line ? 'Chỉnh món' : 'Tùy chỉnh món';
+    $('itemEditorMode').textContent = options.line ? 'Chỉnh món' : 'Tùy chỉnh món';
     $('itemEditorOptions').innerHTML = `
       ${drink ? radioGroup('Cỡ ly', 'size', sizes, size) : ''}
       ${drink ? radioGroup('Lượng đường', 'sugar', st.modifiers.sugarLevels.map(entry => ({ code: entry.code, label: entry.code + '%' })), current.sugar || '100') : ''}
@@ -579,28 +579,10 @@
     $('itemEditorClose').onclick = $('itemEditorCancel').onclick = () => editor.close();
     editor.addEventListener('click', event => { if (event.target === editor) editor.close(); });
     form.addEventListener('input', updateItemEditorTotal);
-    form.addEventListener('submit', async function (event) {
+    form.addEventListener('submit', function (event) {
       event.preventDefault();
-      const { product, line, requestId } = uiState.editor;
+      const { product, line } = uiState.editor;
       const { channel, ...selection } = readItemEditor();
-      const button = $('itemEditorSubmit');
-      if (button.disabled) return;
-      if (requestId) {
-        button.disabled = true;
-        try {
-          if (!window.FnBDB.addToCart(product.id, selection, channel, requestId)) {
-            throw new Error('Món hiện không thể thêm vào đơn.');
-          }
-          await window.FnBSQL.flush();
-          editor.close();
-        } catch (error) {
-          showToast('Chưa tiếp nhận được món', error.message, 'warning');
-        } finally {
-          button.disabled = false;
-          operations.refreshCustomerRequests();
-        }
-        return;
-      }
       if (line) {
         window.FnBDB.updateCartItem(line.uid, selection, channel);
       } else {
@@ -2665,7 +2647,7 @@
       // ignore
     }
 
-    operations = window.createCafeOperations({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers, showItemEditor });
+    operations = window.createCafeOperations({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers });
     operations.bind();
     document.addEventListener('error', event => {
       const image = event.target;

@@ -14,7 +14,7 @@
   };
   const screenStorage = 'cafe-counter-screen';
 
-  window.createCafeOperations = function ({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers, showItemEditor }) {
+  window.createCafeOperations = function ({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers }) {
     const state = () => window.FnBDB.getState();
     const settings = () => ({ ...settingsDefaults, ...Object.fromEntries(Object.entries(
       state().storeSettings || {}
@@ -28,7 +28,6 @@
     let pendingPayment = null;
     let settingsBaseline = null;
     let displayUpdate = Promise.resolve();
-    let requestsRefresh;
     let memberPage = 0;
     let memberRead = 0;
     let memberSearchTimer;
@@ -479,50 +478,6 @@
       return url.href;
     }
 
-    function refreshCustomerRequests() {
-      if (!connected() || !window.CafeCloud.tabAllowed('pos') || document.hidden) return;
-      requestsRefresh ||= request('/counter-requests').then(({ requests }) => {
-        const panel = $('posCustomerRequests');
-        const rows = requests.map(row => ({
-          ...row, name:state().menuItems.find(item => item.id === row.itemId)?.name || 'Món không còn trong thực đơn'
-        }));
-        const marker = JSON.stringify(rows);
-        if (panel.dataset.marker === marker) return;
-        panel.dataset.marker = marker;
-        panel.hidden = !rows.length;
-        $('posGuestRequestBadge').hidden = !rows.length;
-        $('posGuestRequestBadge').textContent = String(rows.length);
-        $('posCustomerRequestCount').textContent = rows.length ? rows.length + ' yêu cầu' : '';
-        const list = $('posCustomerRequestList');
-        list.innerHTML = rows.map(row => `<div class="pos-customer-request">
-          <span>${escapeHtml(row.name)}</span>
-          <div class="erp-card-actions">
-            <button type="button" class="btn-touch btn-primary" data-accept="${escapeHtml(row.id)}">Tùy chỉnh món</button>
-            <button type="button" class="btn-touch btn-outline" data-dismiss="${escapeHtml(row.id)}">Bỏ qua</button>
-          </div></div>`).join('');
-        for (const element of list.querySelectorAll('[data-accept]')) {
-          element.onclick = () => {
-            const row = rows.find(entry => entry.id === element.dataset.accept);
-            if (!$('itemEditor').open && !$('dynamicActionModal').classList.contains('open')) {
-              showItemEditor(row.itemId, { requestId:row.id });
-            }
-          };
-        }
-        for (const element of list.querySelectorAll('[data-dismiss]')) {
-          element.onclick = async () => {
-            element.disabled = true;
-            try { await window.CafeCloud.dismissCustomerRequest(element.dataset.dismiss); }
-            catch (error) { showToast('Chưa xử lý được yêu cầu', error.message, 'warning'); }
-            finally {
-              await refreshCustomerRequests();
-              element.disabled = false;
-            }
-          };
-        }
-      }).catch(() => { /* Keep the last known queue and try again. */ }).finally(() => { requestsRefresh = null; });
-      return requestsRefresh;
-    }
-
     function showPayment(summary, method, onConfirm, currentSummary = () => window.FnBDB.getActiveCartSummary()) {
       const display = paymentSnapshot(method, summary);
       const chips = window.FnBDB.pickupChipOptions();
@@ -667,7 +622,6 @@
       setSettingsEvents();
       ['deliveryChannel', 'deliveryStatus', 'deliverySearch'].forEach(id => $(id).addEventListener('input', renderDelivery));
       ['catalogSearch', 'catalogStatus'].forEach(id => $(id).addEventListener('input', renderCatalog));
-      setInterval(refreshCustomerRequests, 850);
       $('registerMember').onclick = () => editMember(null, '', true, member => {
         window.closeModal('dynamicActionModal');
         memberPage = 0;
@@ -692,6 +646,6 @@
     }
 
     return { bind, settings, applyStoreSettings, renderSettings, renderDelivery, renderCatalog, renderPickup, openMembers, openOffers,
-      showPayment, clearPendingPayment, counterUrl, refreshCustomerRequests, renderCustomers };
+      showPayment, clearPendingPayment, counterUrl, renderCustomers };
   };
 })(window);

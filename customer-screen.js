@@ -47,17 +47,19 @@
   let menu = [];
   let category = '';
   let catalogMarker = '';
-  let selected;
   let trigger;
-  let requestId;
-  let sending = false;
-  let requests = [];
-  let paired = false;
-  let displayVersion = 0;
   let phase;
-  let connection = screen ? 'connecting' : 'unpaired';
+  let mayPromote = !screen;
+  let lastActivity = Date.now();
+  let idleTimer;
+  let slideTimer;
+  let slides = [];
+  let slideNumber = 0;
+  const idleDelay = 45_000;
+  const featuredClipItems = ['MN-01', 'MN-10', 'MN-15'];
   const dialog = $('customerProduct');
-  const button = $('customerTryProduct');
+  const promotion = $('customerPromotion');
+  const video = $('customerPromotionVideo');
   const formatPrice = item => (item.iconType === 'bakery' ? '' : 'Từ ') + formatVND(Math.min(...Object.values(item.prices)));
   const renderOrder = createOrderRenderer(item => [
     ...(item.iconType === 'bakery' || menu.find(entry => entry.id === item.itemId)?.iconType === 'bakery' ? []
@@ -65,13 +67,12 @@
     ...(item.toppings || [])
   ].filter(Boolean).join(' · '));
 
-  async function api(route, body) {
+  async function api(route) {
     const response = await fetch(endpoint + '/api/shared?' + new URLSearchParams({ route }), {
-      cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(6500),
-      ...(body && { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body) })
+      cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(6500)
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Quầy chưa nhận được yêu cầu.');
+    if (!response.ok) throw new Error(data.error || 'Chưa kết nối được với quầy.');
     return data;
   }
 
@@ -86,33 +87,96 @@
       </button>`).join('') || '<p>Danh mục này hiện chưa có món.</p>';
   }
 
-  function renderPending() {
-    const info = $('customerPendingStatus');
-    info.hidden = !requests.length;
-    info.textContent = requests.length ? `Đã gửi ${requests.length} món muốn thử. Thu ngân sẽ xác nhận với bạn.` : '';
-    if (dialog.open) updateTryButton();
+  function productDescription(item) {
+    return item.description || descriptions[item.id] || fallbackDescription[item.iconType] || '';
   }
 
-  function updateTryButton() {
-    const pending = requests.some(row => row.itemId === selected?.id);
-    button.disabled = sending || !paired || pending || phase === 'PENDING';
-    button.textContent = sending ? 'Đang gửi…' : pending ? 'Đã gửi đến thu ngân' : 'Muốn thử món này';
-    const status = $('customerTryStatus');
-    if (!paired) {
-      status.dataset.connection = '1';
-      status.textContent = connection === 'connecting' ? 'Đang kết nối với quầy…'
-        : 'Hãy báo thu ngân hoặc mở liên kết màn hình khách do quầy cung cấp.';
-    } else {
-      if (status.dataset.connection) {
-        delete status.dataset.connection;
-        status.textContent = '';
-      }
-      if (phase === 'PENDING') {
-        status.dataset.connection = '1';
-        status.textContent = 'Đơn đang chờ thanh toán. Hãy báo thu ngân nếu bạn muốn thêm món.';
-      } else if (pending) status.textContent = 'Thu ngân sẽ hỏi cỡ ly và tùy chọn trước khi thêm món vào đơn.';
+  function promotionSlides() {
+    const items = Object.keys(labels).map(kind => menu.find(item => item.iconType === kind)).filter(Boolean);
+    if (!items.length) return [];
+    const allowVideo = !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+      featuredClipItems.every(id => menu.some(item => item.id === id && !item.photoUrl));
+    const photos = items.map(item => ({ item, title:item.name, description:productDescription(item) }));
+    if (allowVideo) {
+      photos.unshift({ video:true, item:items[0], title:'Hương vị tại quầy', description:'Cà phê, trà và đá xay.' });
     }
+    return photos;
   }
+
+  function showPromotionSlide(index) {
+    clearTimeout(slideTimer);
+    slideNumber = index % slides.length;
+    const slide = slides[slideNumber];
+    $('customerPromotionTitle').textContent = slide.title;
+    $('customerPromotionDescription').textContent = slide.description;
+    const photo = $('customerPromotionPhoto');
+    photo.innerHTML = menuPhoto(slide.item, 'customer-promotion-photo', { full:true });
+    video.pause();
+    video.hidden = true;
+    photo.hidden = false;
+    slideTimer = setTimeout(advancePromotion, slide.video ? 11_000 : 6500);
+    if (!slide.video) return;
+    if (!video.hasAttribute('src')) video.src = 'assets/promotions/cafe-menu.mp4?v=1';
+    video.hidden = false;
+    if (video.readyState) video.currentTime = 0;
+    video.play().catch(() => {}); // The product photo stays visible if playback is unavailable.
+  }
+
+  function advancePromotion() {
+    if (promotion.open) showPromotionSlide(slideNumber + 1);
+  }
+
+  function schedulePromotion() {
+    clearTimeout(idleTimer);
+    if (!mayPromote || !menu.length || document.hidden || promotion.open) return;
+    idleTimer = setTimeout(() => {
+      if (!mayPromote || document.hidden || promotion.open) return;
+      slides = promotionSlides();
+      if (!slides.length) return;
+      if (dialog.open) dialog.close();
+      promotion.showModal();
+      showPromotionSlide(0);
+    }, Math.max(0, idleDelay - (Date.now() - lastActivity)));
+  }
+
+  function showCounter(display, message, connected) {
+    const next = connected && !display;
+    if (next !== mayPromote) {
+      mayPromote = next;
+      lastActivity = Date.now();
+      if (!mayPromote && promotion.open) promotion.close();
+      schedulePromotion();
+    }
+    renderOrder(display, message);
+  }
+
+  video.addEventListener('playing', () => {
+    if (!promotion.open || !slides[slideNumber]?.video) return;
+    $('customerPromotionPhoto').hidden = true;
+  });
+  video.addEventListener('ended', advancePromotion);
+  video.addEventListener('error', () => {
+    video.hidden = true;
+    $('customerPromotionPhoto').hidden = false;
+  });
+  promotion.addEventListener('click', () => promotion.close());
+  promotion.addEventListener('close', () => {
+    clearTimeout(slideTimer);
+    video.pause();
+    lastActivity = Date.now();
+    schedulePromotion();
+  });
+  function recordActivity() {
+    lastActivity = Date.now();
+    schedulePromotion();
+  }
+  for (const type of ['pointerdown', 'keydown', 'wheel']) {
+    document.addEventListener(type, recordActivity, { passive:true, capture:true });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && promotion.open) promotion.close();
+    recordActivity();
+  });
 
   $('customerCategories').onclick = event => {
     const tab = event.target.closest('[data-category]');
@@ -122,40 +186,19 @@
   };
   $('customerMenuGrid').onclick = event => {
     const card = event.target.closest('[data-item]');
-    if (!card || sending) return;
-    selected = menu.find(item => item.id === card.dataset.item);
+    if (!card) return;
+    const selected = menu.find(item => item.id === card.dataset.item);
     if (!selected) return;
     trigger = card;
-    requestId = crypto.randomUUID();
     $('customerProductPhoto').innerHTML = menuPhoto(selected, 'customer-feature-photo', { full:true });
     $('customerProductCategory').textContent = labels[selected.iconType] || '';
     $('customerProductTitle').textContent = selected.name;
     $('customerProductPrice').textContent = formatPrice(selected);
-    $('customerProductDescription').textContent = selected.description || descriptions[selected.id] || fallbackDescription[selected.iconType] || '';
-    $('customerTryStatus').textContent = '';
-    updateTryButton();
+    $('customerProductDescription').textContent = productDescription(selected);
     dialog.showModal();
   };
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
-  dialog.addEventListener('close', () => { if (trigger?.isConnected) trigger.focus(); });
-  button.onclick = async () => {
-    if (!selected || button.disabled) return;
-    sending = true;
-    const selectedId = selected.id;
-    $('customerTryStatus').textContent = '';
-    updateTryButton();
-    try {
-      const reply = await api('/display/' + screen + '/requests', { id:requestId, itemId:selectedId });
-      displayVersion++;
-      requests = reply.requests;
-      $('customerTryStatus').textContent = 'Đã gửi. Thu ngân sẽ xác nhận món với bạn.';
-    } catch (error) {
-      $('customerTryStatus').textContent = error.message || 'Mất kết nối. Thử lại hoặc báo thu ngân.';
-    } finally {
-      sending = false;
-      renderPending();
-    }
-  };
+  dialog.addEventListener('close', () => { if (!promotion.open && trigger?.isConnected) trigger.focus(); });
 
   document.addEventListener('error', event => {
     const image = event.target;
@@ -174,6 +217,7 @@
       catalogMarker = marker;
       menu = data.menu;
       $('customerBrand').textContent = data.brand.storeName || 'Quầy Cà Phê';
+      $('customerPromotionBrand').textContent = $('customerBrand').textContent;
       $('customerBranch').textContent = data.brand.branchName || 'Tại quầy';
       $('customerTagline').textContent = data.brand.tagline || 'Cà phê, trà và bánh tại quầy.';
       $('customerOfferSection').hidden = !data.offers.length;
@@ -183,6 +227,13 @@
         <small>${offer.minOrder ? 'Đơn từ ' + formatVND(offer.minOrder) : 'Theo điều kiện chương trình'}${offer.endsOn ? ' · Đến ' + escapeHtml(offer.endsOn) : ''}</small>
         ${offer.code === 'TCH15' ? '<small>Áp dụng cho đơn có trà hoặc đá xay</small>' : offer.code === 'COMBOSANG' ? '<small>Áp dụng cho đơn có cà phê và bánh</small>' : ''}</article>`).join('') + '</div>';
       renderMenu();
+      if (promotion.open) {
+        slides = promotionSlides();
+        if (slides.length) showPromotionSlide(0);
+        else promotion.close();
+      } else {
+        schedulePromotion();
+      }
     } catch {
       if (!catalogMarker) $('customerMenuGrid').textContent = 'Chưa tải được thực đơn. Đang thử lại…';
     } finally {
@@ -191,38 +242,25 @@
   }
 
   async function refreshDisplay() {
-    const version = displayVersion;
     try {
       const reply = await api('/display/' + screen);
-      if (version !== displayVersion) return;
-      paired = reply.paired;
-      connection = paired ? 'online' : 'unpaired';
-      const waitingForSelection = dialog.open && requests.some(row => row.itemId === selected?.id);
       const openingPayment = phase !== 'PENDING' && reply.display?.phase === 'PENDING';
-      requests = reply.requests || [];
       phase = reply.display?.phase;
-      renderOrder(paired ? reply.display : null, paired
-        ? 'Đơn sẽ hiển thị khi thu ngân chọn món.' : 'Màn hình chưa ghép. Hãy mở lại liên kết do quầy cung cấp.');
-      const addedSelection = waitingForSelection && !requests.some(row => row.itemId === selected?.id) &&
-        reply.display?.items.some(item => item.itemId === selected?.id);
-      if (dialog.open && (openingPayment || addedSelection)) dialog.close();
+      showCounter(reply.paired ? reply.display : null, reply.paired
+        ? 'Đơn sẽ hiển thị khi thu ngân chọn món.' : 'Màn hình chưa ghép. Hãy mở lại liên kết do quầy cung cấp.', reply.paired);
+      if (dialog.open && openingPayment) dialog.close();
       if (openingPayment && matchMedia('(max-width: 680px)').matches) {
         $('customerBasket').scrollIntoView({ block:'start', behavior:'smooth' });
       }
     } catch {
-      if (version !== displayVersion) return;
-      paired = false;
-      connection = 'offline';
-      requests = [];
       phase = null;
-      renderOrder(null, 'Mất kết nối với quầy. Đang thử lại…');
+      showCounter(null, 'Mất kết nối với quầy. Đang thử lại…', false);
     } finally {
-      if (version === displayVersion) renderPending();
       setTimeout(refreshDisplay, 1000);
     }
   }
 
-  renderOrder(null, screen ? 'Đang kết nối với quầy…' : 'Xem thực đơn và báo thu ngân món bạn muốn thử.');
+  renderOrder(null, screen ? 'Đang kết nối với quầy…' : 'Xem thực đơn và báo thu ngân món bạn chọn.');
   loadCatalog();
   if (screen) refreshDisplay();
 })();

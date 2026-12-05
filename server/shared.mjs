@@ -91,23 +91,17 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
     const path = url.searchParams.get('route') || url.pathname.replace(/^\/api\/shared(?=\/|$)/, '');
     const method = request.method;
     const screen = path.match(/^\/display\/([A-Za-z0-9_-]{20,80})$/)?.[1];
-    const requestScreen = path.match(/^\/display\/([A-Za-z0-9_-]{20,80})\/requests$/)?.[1];
     const now = new Date().toISOString();
 
     try {
       if (method === 'GET' && path === '/health') return send(200, { service: 'quay-ca-phe', ready: true });
-      if (method === 'POST' && requestScreen) {
-        return send(200, { requests:await store.submitCustomerRequest(requestScreen, await jsonBody(request)) });
-      }
       if (method === 'GET' && screen) {
         const row = (await database.execute(statement(`SELECT s.username, a.enabled, a.role, p.document
           FROM counter_screens s JOIN staff_accounts a ON a.username = s.username
           LEFT JOIN counter_displays p ON p.id = s.id AND p.expires_at > ? WHERE s.id = ?`, Date.now(), screen))).rows[0];
         const paired = Boolean(row && Number(row.enabled) && ['CASHIER','MANAGER','ADMIN'].includes(row.role));
-        if (!paired) return send(200, { paired, display:null, requests:[] });
-        const [display, requests] = await Promise.all([store.counterDisplay(row.username, row.document ? JSON.parse(row.document) : null),
-          store.counterRequests(screen)]);
-        return send(200, { paired, display, requests });
+        const display = paired ? await store.counterDisplay(row.username, row.document ? JSON.parse(row.document) : null) : null;
+        return send(200, { paired, display });
       }
       const actor = await store.authenticate(request);
       if (/^\/(?:auth|accounts|store|pickup|catalog)(?:\/|$)/.test(path)) {
@@ -117,10 +111,6 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
       if (!actor) return send(401, { error: 'Đăng nhập bằng tài khoản nhân viên.' });
       if (!['CASHIER','MANAGER','ADMIN'].includes(actor.role)) return send(403, { error: 'Vai trò không có quyền.' });
       if (method === 'GET' && path === '/session') return send(200, { ready: true });
-      if (method === 'GET' && path === '/counter-requests') {
-        const { rows } = await database.execute(statement('SELECT id FROM counter_screens WHERE username=?', actor.username));
-        return send(200, { requests:await store.counterRequests(rows[0]?.id) });
-      }
       if (method === 'POST' && path === '/members/find') {
         const phone = phoneNumber((await jsonBody(request)).phone);
         if (!/^0[0-9]{9,10}$/.test(phone)) return send(400, { error: 'Số điện thoại không hợp lệ.' });

@@ -13,9 +13,9 @@
       location.replace(customer.href);
     }
   </script>
-  <link rel="stylesheet" href="styles.css?v=15" />
+  <link rel="stylesheet" href="styles.css?v=16" />
   <link rel="stylesheet" href="workspace.css?v=5" />
-  <link rel="stylesheet" href="operations.css?v=15" />
+  <link rel="stylesheet" href="operations.css?v=16" />
 </head>
 <body>
   <div class="app-shell">
@@ -40,7 +40,7 @@
       <!-- 4-Role Switcher -->
       <nav class="role-switcher" aria-label="Khu vực làm việc">
         <button type="button" class="role-tab-btn" data-role="staff" id="roleBtnStaff" onclick="window.switchRole && window.switchRole('staff')">
-          <span>Bán hàng</span><span class="status-pill warning" id="posGuestRequestBadge" hidden></span>
+          <span>Bán hàng</span>
         </button>
         <button type="button" class="role-tab-btn" data-role="members" id="roleBtnMembers" onclick="window.switchRole('members')">
           <span>Khách hàng</span>
@@ -124,10 +124,6 @@
                   <button type="button" class="util-btn" onclick="window.reprintLastReceipt()">In lại phiếu</button>
                 </div>
               </header>
-              <section id="posCustomerRequests" class="pos-customer-requests" aria-labelledby="posCustomerRequestHeading" hidden>
-                <header><h2 id="posCustomerRequestHeading">Khách muốn thử</h2><span id="posCustomerRequestCount" role="status"></span></header>
-                <div id="posCustomerRequestList"></div>
-              </section>
               <div class="pos-search-toolbar">
                 <div class="search-input-wrap">
                   <span class="pos-search-icon" aria-hidden="true"></span>
@@ -1119,12 +1115,12 @@
   <!-- Scripts: Database Seed & Core Calculation Engine + Full Interactive App -->
   <div id="posPrintDocument" aria-hidden="true"></div>
   <script src="vendor/sql-wasm.js"></script>
-  <script src="sql-engine.js?v=15"></script>
-  <script src="db-seed.js?v=15"></script>
+  <script src="sql-engine.js?v=16"></script>
+  <script src="db-seed.js?v=16"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="counter-view.js?v=15"></script>
-  <script src="operations.js?v=15"></script>
-  <script src="cloud-store.js?v=15"></script>
-  <script src="app.js?v=15"></script>
+  <script src="counter-view.js?v=16"></script>
+  <script src="operations.js?v=16"></script>
+  <script src="cloud-store.js?v=16"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Thực đơn · Quầy Cà Phê</title>
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=16">
   <link rel="stylesheet" href="workspace.css?v=5">
-  <link rel="stylesheet" href="operations.css?v=15">
+  <link rel="stylesheet" href="operations.css?v=16">
   <script defer src="vendor/qrcode.js"></script>
-  <script defer src="counter-view.js?v=15"></script>
-  <script defer src="customer-screen.js?v=15"></script>
+  <script defer src="counter-view.js?v=16"></script>
+  <script defer src="customer-screen.js?v=16"></script>
 </head>
 <body class="customer-screen">
   <main class="customer-page customer-menu-page" id="customerMenuPage">
@@ -43,15 +43,15 @@
         <header class="customer-order-header">
           <h2 id="customerOrderHeading">Đơn của bạn</h2>
           <p id="customerOrderState" role="status"></p>
-          <p id="customerPendingStatus" role="status" hidden></p>
         </header>
         <div class="customer-order-scroll">
+          <div class="customer-order-columns"><span>Món</span><span>SL</span><span>Thành tiền</span></div>
           <div id="customerOrderItems"></div>
           <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
         </div>
         <footer class="customer-price-footer">
           <dl id="customerPriceBreakdown"></dl>
-          <div class="customer-total"><span>Tổng thanh toán</span><strong id="customerOrderTotal">0đ</strong></div>
+          <div class="customer-total"><span id="customerTotalLabel">Tổng thanh toán</span><strong id="customerOrderTotal">0đ</strong></div>
         </footer>
       </aside>
     </div>
@@ -66,10 +66,18 @@
       <h2 id="customerProductTitle"></h2>
       <strong id="customerProductPrice"></strong>
       <p id="customerProductDescription"></p>
-      <div class="customer-product-actions">
-        <button type="button" class="btn-touch btn-primary" id="customerTryProduct">Muốn thử món này</button>
-        <output id="customerTryStatus" aria-live="polite"></output>
-      </div>
+    </div>
+  </dialog>
+  <dialog class="customer-promotion" id="customerPromotion" aria-labelledby="customerPromotionTitle">
+    <div class="customer-promotion-copy">
+      <p class="customer-promotion-brand" id="customerPromotionBrand"></p>
+      <h2 id="customerPromotionTitle"></h2>
+      <p id="customerPromotionDescription"></p>
+      <button type="button" class="btn-touch btn-outline" autofocus>Chạm để xem thực đơn</button>
+    </div>
+    <div class="customer-promotion-media" aria-hidden="true">
+      <div id="customerPromotionPhoto"></div>
+      <video id="customerPromotionVideo" muted playsinline preload="none" hidden></video>
     </div>
   </dialog>
 </body>

@@ -216,7 +216,7 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   const total = basket.locator('#customerOrderTotal');
   const menu = guest.locator('#qrMobileMenuContainer');
   const idle = 'Đơn sẽ hiển thị khi thu ngân chọn món.';
-  const line = '1 × Phin Sữa Đá Highlands';
+  const line = 'Phin Sữa Đá Highlands';
   await menu.locator('.customer-menu-item').first().waitFor();
   await basket.getByText(idle).waitFor();
   assert.equal(await guest.locator('.customer-page').count(), 1);
@@ -231,18 +231,15 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   await introduction.locator('img').waitFor();
   assert.match(await introduction.locator('#customerProductDescription').textContent(), /cà phê phin/i);
   assert.equal((await state(token)).activeCart.items.length, 0);
-  await introduction.getByRole('button', { name:'Muốn thử món này' }).click();
-  await introduction.getByRole('button', { name:'Đã gửi đến thu ngân' }).waitFor();
+  assert.equal(await introduction.getByRole('button').count(), 1);
   await introduction.getByRole('button', { name:'Đóng' }).click();
-  const queue = pos.locator('#posCustomerRequests');
-  await queue.getByText('Phin Sữa Đá Highlands').waitFor();
   assert.equal((await state(token)).activeCart.items.length, 0);
-  await queue.getByRole('button', { name:'Tùy chỉnh món' }).click();
+  await pos.locator('[data-product-id=MN-01] .product-select').click();
   await pos.locator('#itemEditor label:has(input[name=sugar][value="70"])').click();
   await pos.locator('#itemEditor textarea[name=note]').fill('Đá để riêng');
   await pos.locator('#itemEditorSubmit').click();
-  await queue.waitFor({ state:'hidden' });
   await basket.getByText(line).waitFor();
+  assert.equal((await basket.locator('.customer-order-line > span').textContent()).trim(), '1');
   await basket.getByText(/70% đường/).waitFor();
   await op(token, 'setCartMeta', [{ customerId: member.id, voucherCode: 'QA7000' }]);
   const breakdown = basket.locator('#customerPriceBreakdown');
@@ -253,6 +250,8 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   await tea.click();
   await menu.getByText('Trà Đào Cam Sả', { exact: false }).waitFor();
 
+  // The test updates the cart from a different terminal via the API.
+  await pos.waitForFunction(() => FnBDB.getActiveCartSummary().grandTotalPayable === 30050);
   await pos.locator('#btnPayQrF10').click();
   const canvas = guest.locator('#cfdPaymentCard canvas');
   const image = PNG.sync.read(await canvas.screenshot());
@@ -269,7 +268,10 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   await pos.locator('#btnPayQrF10').click();
   await pos.locator('#confirmQrPayment').click();
   await pos.locator('#receiptModal.open').waitFor();
-  await basket.getByText('Đã thanh toán', { exact: false }).waitFor();
+  await basket.locator('#customerOrderState').getByText('Đã thanh toán', { exact: false }).waitFor();
+  assert.match(await breakdown.textContent(), /Đã thanh toán30\.050đ/);
+  assert.equal((await total.textContent()).trim(), '0đ');
+  assert.equal(await basket.locator('#customerTotalLabel').textContent(), 'Còn phải trả');
   const { display } = await call(`/display/${screen}`);
   assert.equal(display.pricing.total, 30050);
   for (const field of ['buzzerNumber', 'pickupNotifiedAt', 'customerName', 'customerPhone']) {
@@ -301,8 +303,42 @@ test('UI: menu giới thiệu vừa điện thoại và liên kết cũ chuyển
   const { page: demo, errors } = await visit('/?role=customer', { width: 980 });
   await demo.waitForURL('**/customer.html');
   await demo.locator('button.customer-menu-item').first().click();
-  assert.ok(await demo.getByRole('button', { name:'Muốn thử món này' }).isDisabled());
+  assert.equal(await demo.locator('#customerProduct').getByRole('button').count(), 1);
+  await demo.locator('#customerProduct').getByRole('heading', { name:'Phin Sữa Đá Highlands' }).waitFor();
   assert.equal(await demo.locator('#staffLogin, #itemEditor').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('UI: quảng bá khi quầy trống, thoát bằng chạm hoặc khi thu ngân nhập món', async t => {
+  const { account, add, call, visit } = await browserFixture(t);
+  const { token } = await account('CASHIER');
+  const { screen } = await call('/counter-screen', { token, body:{} });
+  const { page, errors } = await visit('/customer.html?screen=' + screen, { clock:true });
+  const intro = page.locator('#customerProduct');
+  const promo = page.locator('#customerPromotion');
+  await page.locator('#customerOrderState').getByText('Đơn sẽ hiển thị khi thu ngân chọn món.').waitFor();
+  await page.locator('[data-item=MN-01]').click();
+  await page.clock.fastForward(43_000);
+  assert.ok(await intro.isVisible());
+  assert.equal(await promo.isVisible(), false);
+  await page.clock.fastForward(3000);
+  await promo.waitFor();
+  const video = promo.locator('video');
+  await page.waitForFunction(() => document.querySelector('#customerPromotionVideo').readyState >= 2);
+  assert.match(await video.getAttribute('src'), /cafe-menu\.mp4/);
+  await promo.evaluate(dialog => {
+    dialog.addEventListener('close', () => { dialog.dataset.testClosed = '1'; }, { once:true });
+  });
+  await promo.getByRole('button', { name:'Chạm để xem thực đơn' }).click();
+  await page.locator('#customerPromotion[data-test-closed="1"]').waitFor({ state:'attached' });
+  await page.clock.fastForward(46_000);
+  await promo.waitFor();
+  await add(token);
+  await page.clock.fastForward(1300);
+  await promo.waitFor({ state:'hidden' });
+  await page.locator('#customerOrderItems').getByText('Phin Sữa Đá Highlands').waitFor();
+  await page.clock.fastForward(50_000);
+  assert.equal(await promo.isVisible(), false);
   assert.deepEqual(errors, []);
 });
 

@@ -286,17 +286,12 @@
     return window.FnBDB.getState().completedOrders.find(order=>order.id==='ORD-'+id);
   }
 
-  async function dismissCustomerRequest(id) {
-    enqueue('dismissCustomerRequest', [id], crypto.randomUUID());
-    await flush();
-  }
-
   function isolateGuestWindow(screen) {
     screen.opener = null;
     screen.sessionStorage.removeItem(sessionKey);
   }
 
-  window.CafeCloud = { bind, isolateGuestWindow, renderAccounts, viewAllowed, tabAllowed, flush, splitCheckout, dismissCustomerRequest,
+  window.CafeCloud = { bind, isolateGuestWindow, renderAccounts, viewAllowed, tabAllowed, flush, splitCheckout,
     isActive:()=>working, actor:()=>actor, token:()=>token, endpoint,
     request };
 })(window);
