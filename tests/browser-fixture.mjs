@@ -37,8 +37,8 @@ export async function browserFixture(t, options) {
   const origin = await listen(t, serveApp);
   const api = await fixture(t, { ...options, origin });
 
-  async function visit(path = '/', { token, width = 1450, print = false, clock = false } = {}) {
-    const context = await browser.newContext({ viewport: { width, height: 920 } });
+  async function visit(path = '/', { token, width = 1450, height = 920, print = false, clock = false, touch = false } = {}) {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch:touch });
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin === appApi && url.pathname === '/api/shared') {

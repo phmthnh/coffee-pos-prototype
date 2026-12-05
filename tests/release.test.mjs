@@ -87,14 +87,15 @@ test('Phát hành: chốt ca tự điền phải khớp tới đơn vị đồng
 test('Phát hành: tiền thuê được lưu dùng chung và giữ nguyên qua tải lại', async t => {
   const { admin, state, visit } = await browserFixture(t);
   const { page } = await visit('/', { token: admin });
-  await tab(page, 'admin', 'taxconfig');
+  await tab(page, 'mgr', 'general');
+  await page.locator('#mgrTaxOptions summary').click();
   const rent = page.locator('#cfgRentMonthly');
   const utilities = page.locator('#cfgUtilitiesMonthly');
   const newRent = Number((await state(admin)).fixedOpexItems[0].monthlyAmount) + 123456;
   await rent.fill(String(newRent));
   await utilities.fill('123456');
   await page.locator('#cfgVatRate').selectOption('10');
-  await page.locator('#admin-panel-taxconfig button').last().click();
+  await page.locator('#taxAndOpexForm button').last().click();
   await page.getByText('Đã lưu cấu hình thuế và chi phí cố định', { exact: true }).waitFor();
   const saved = await state(admin);
   assert.equal(saved.fixedOpexItems.find(item => item.id === 'OPEX-01').monthlyAmount, newRent);
@@ -102,7 +103,8 @@ test('Phát hành: tiền thuê được lưu dùng chung và giữ nguyên qua 
   assert.equal(saved.taxConfig.defaultBeverageVatPct, 10);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => CafeCloud.isActive());
-  await tab(page, 'admin', 'taxconfig');
+  await tab(page, 'mgr', 'general');
+  await page.locator('#mgrTaxOptions summary').click();
   assert.equal(await rent.inputValue(), String(newRent));
   assert.equal(await utilities.inputValue(), '123456');
 });

@@ -1,19 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import { addItem, browserFixture, tab } from './browser-fixture.mjs';
 
-test('UI: hai quản trị viên lưu hai trường độc lập mà vẫn giữ VietQR mới', async t => {
+test('UI: hai phiên lưu hai trường độc lập mà vẫn giữ VietQR mới', async t => {
   const { admin, op, state, visit } = await browserFixture(t);
   await op(admin, 'saveStoreSettings', [{ storeName:'QA', branchName:'QA', bankBin:'970436',
     bankAccount:'0000000000', bankOwner:'QA', chipCount:30, minPrepMinutes:4 }]);
   const [{ page:a }, { page:b }] = await Promise.all([visit('/', { token:admin }), visit('/', { token:admin })]);
   for (const page of [a,b]) {
-    await page.locator('#roleBtnAdmin').click();
-    await tab(page, 'admin', 'general');
+    await tab(page, 'mgr', 'general');
   }
   await a.locator('#storeSettingsForm [name=bankAccount]').fill('0000000001');
   await b.locator('#storeSettingsForm [name=tagline]').fill('QA mới');
@@ -50,15 +48,19 @@ test('UI: sổ bán hàng theo ngày hoàn và SQLite xuất đủ biến độn
   const csv = await readFile(await (await csvDownload).path(), 'utf8');
   assert.match(csv, /Hoàn tiền.*-39000/);
   assert.equal(csv.split('\r\n').length, 2);
-  await page.locator('#roleBtnAdmin').click();
-  await tab(page, 'admin', 'sync');
-  const copyDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name:'Tải bản sao SQLite' }).click();
-  const db = new DatabaseSync(await (await copyDownload).path(), { readOnly:true });
-  try {
-    assert.ok(db.prepare('SELECT count(*) AS n FROM inventory_movements').get().n > 0);
-    assert.equal(db.prepare('SELECT accounting_cost FROM order_refund_stock WHERE order_id = ?').get(order.id).accounting_cost, order.accountingCogs);
-  } finally { db.close(); }
+  await page.evaluate(() => FnBSQL.flush());
+  const [movementCount, refundCost] = await page.evaluate(async id => {
+    const SQL = await initSqlJs({ locateFile: name => '/vendor/' + name });
+    const db = new SQL.Database(FnBSQL.export());
+    try {
+      return [
+        db.exec('SELECT count(*) FROM inventory_movements')[0].values[0][0],
+        db.exec('SELECT accounting_cost FROM order_refund_stock WHERE order_id = ?', [id])[0].values[0][0]
+      ];
+    } finally { db.close(); }
+  }, order.id);
+  assert.ok(movementCount > 0);
+  assert.equal(refundCost, order.accountingCogs);
 });
 
 test('UI: kiểm kê giữ số đang nhập khi đồng bộ và thao tác kho vừa màn hình hẹp', async t => {
@@ -66,6 +68,7 @@ test('UI: kiểm kê giữ số đang nhập khi đồng bộ và thao tác kho 
   const manager = await account('MANAGER');
   const { page, errors } = await visit('/', { token:manager.token, width:420 });
   for (const name of ['market-bom', 'inventory']) {
+    if (name === 'market-bom') await page.locator('.manager-tools summary').click();
     await tab(page, 'mgr', name);
     const bounds = await page.locator('#mgr-panel-' + name + ' .erp-card-actions button').evaluateAll(
       buttons => buttons.map(button => button.getBoundingClientRect().right));
@@ -113,16 +116,9 @@ test('UI: nhập kho một lần dù bấm đúp và giữ phiếu xuất hủy 
   assert.equal((await state(token)).rawMaterials.find(raw => raw.id === rawId).recordedWaste, before.recordedWaste);
 });
 
-test('UI: nhật ký phân trang và dự phóng chỉ tính một lần giá vốn món mới', async t => {
+test('UI: dự phóng chỉ tính một lần giá vốn món mới', async t => {
   const { admin, add, op, pay, state, visit } = await browserFixture(t);
-  for (let i = 0; i < 26; i++) await op(admin, 'recordCashDrawerRequest');
   const { page } = await visit('/', { token:admin });
-  await page.locator('#roleBtnAdmin').click();
-  await tab(page, 'admin', 'audit');
-  await page.locator('#auditPageStatus').getByText(/1 \/ 2/).waitFor();
-  await page.locator('#auditNext').click();
-  assert.equal(await page.locator('#auditLogsTableBody tr').count(), 1);
-
   await op(admin, 'saveCatalogItem', [{ name:'QA Món mới', sku:'QA-NEW', iconType:'coffee',
     prices:{ S:29000,M:39000,L:49000 }, templateId:'MN-01' }]);
   const product = (await state(admin)).menuItems.find(row => row.sku === 'QA-NEW');
@@ -141,6 +137,9 @@ test('UI: đăng nhập thực tế và điều hướng theo vai trò', async t
   const { token: barista } = await account('BARISTA');
   const { token: manager } = await account('MANAGER');
   const { page, errors } = await visit();
+  assert.equal(await page.locator('#staffLogin').isVisible(), false);
+  await page.locator('#workstationUtilities summary').click();
+  await page.locator('#btnAccount').click();
   const form = page.locator('#staffLogin');
   await form.locator('[name=username]').fill(cashier.username);
   await form.locator('[name=password]').fill('wrong-test-password');
@@ -195,6 +194,48 @@ test('UI: tìm realtime, ghi chú, lưu tạm và giữ giỏ khi mất kết n�
   assert.deepEqual(errors, []);
 });
 
+test('UI: thu ngân dùng cảm ứng và mở màn hình khách cùng máy ngay từ phiên cục bộ', async t => {
+  const { visit } = await browserFixture(t);
+  const { page: pos, errors } = await visit('/', { width:1024, height:650, touch:true });
+  await pos.locator('.product-select').first().waitFor();
+  assert.equal(await pos.locator('#staffLogin').isVisible(), false);
+  assert.equal(await pos.locator('#view-admin, #managerPinModal').count(), 0);
+  const popup = pos.waitForEvent('popup');
+  await pos.locator('#btnMultiWindowSync').tap();
+  const guest = await popup;
+  await guest.waitForURL('**/customer.html?local=*');
+  const basket = guest.locator('#customerBasket');
+  await basket.getByText('Đơn sẽ hiển thị khi thu ngân chọn món.').waitFor();
+  await pos.locator('[data-product-id=MN-01] .product-select').tap();
+  await pos.locator('#itemEditor label:has(input[name=sugar][value="70"])').tap();
+  await pos.locator('#itemEditorSubmit').tap();
+  await basket.getByText(/70% đường/).waitFor();
+  await pos.getByRole('button', { name:'Tăng số lượng' }).tap();
+  await basket.locator('#customerOrderTotal').filter({ hasText:'78.000đ' }).waitFor();
+  await pos.getByRole('button', { name:'Giảm số lượng' }).tap();
+  await pos.locator('#btnClearCart').tap();
+  await pos.getByRole('button', { name:'Giữ đơn', exact:true }).tap();
+  await basket.getByText('Phin Sữa Đá Highlands').waitFor();
+
+  for (const selector of ['#posSearchInput', '#btnPayCashF9', '#btnPayQrF10', '.cart-qty-controls .qty-touch-btn']) {
+    const box = await pos.locator(selector).first().boundingBox();
+    assert.ok(box.width >= 44 && box.height >= 44, selector);
+  }
+  const cash = pos.locator('#btnPayCashF9');
+  const cashBox = await cash.boundingBox();
+  assert.ok(cashBox.y + cashBox.height <= 650);
+  await cash.tap();
+  await basket.getByText(/Chờ thanh toán/).waitFor();
+  await pos.locator('#cancelQrPayment').tap();
+  await basket.getByText(/Đang chọn món/).waitFor();
+  await guest.reload();
+  await basket.getByText('Phin Sữa Đá Highlands').waitFor();
+  await cash.tap();
+  await pos.locator('#confirmQrPayment').tap();
+  await basket.getByText(/Đã thanh toán ·/).waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và giao hàng', async t => {
   const { account, admin, call, op, ready, state, visit } = await browserFixture(t);
   const { username, password, token } = await account('CASHIER');
@@ -204,18 +245,13 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   const { member } = await call('/members', { token: admin, body: { phone: '0900000036', name: 'Khách QA riêng', tier: 'GOLD' }, status: 201 });
   const { screen } = await call('/counter-screen', { token, body: {} });
   const { page: pos, errors: posErrors } = await visit('/');
-  const login = pos.locator('#staffLogin');
-  await login.getByRole('button', { name:'Dùng dữ liệu mẫu' }).click();
   const openCustomer = pos.getByRole('button', { name:'Mở màn hình khách', exact:true });
-  await openCustomer.click();
-  await login.getByText(/để ghép màn hình khách với quầy/).waitFor();
-  assert.equal(pos.context().pages().length, 1);
-  await login.getByRole('button', { name:'Dùng dữ liệu mẫu' }).click();
-  await pos.getByRole('button', { name:'Sao chép link màn hình khách' }).click();
-  await login.getByText(/để ghép màn hình khách với quầy/).waitFor();
+  await pos.locator('#workstationUtilities summary').click();
+  await pos.locator('#btnAccount').click();
+  const login = pos.locator('#staffLogin');
   await login.locator('[name=username]').fill(username);
   await login.locator('[name=password]').fill(password);
-  await login.getByRole('button', { name:'Vào hệ thống' }).click();
+  await login.getByRole('button', { name:'Kết nối' }).click();
   await pos.waitForFunction(() => CafeCloud.isActive());
   const opened = pos.waitForEvent('popup');
   await openCustomer.click();
@@ -450,8 +486,9 @@ test('UI: quản lý, lọc báo cáo, xuất CSV và kiểm tra SQLite 5.000 đ
   await pay(admin);
   const { page } = await visit('/', { token: manager });
   const sections = { dashboard: '#dashboardSales div', catalog: '#catalogRows tr', 'market-bom': '#marketPriceTableBody tr',
-    inventory: '#inventoryAvtTableBody tr', payroll: '#payrollTableBody tr', pnl: '#pnlStatementTableBody tr' };
+    inventory: '#inventoryAvtTableBody tr', pnl: '#pnlStatementTableBody tr' };
   for (const [name, selector] of Object.entries(sections)) {
+    if (name === 'market-bom') await page.locator('.manager-tools summary').click();
     await tab(page, 'mgr', name);
     if (name === 'pnl') await page.getByText('Dự phóng P&L với dữ liệu mẫu', { exact: true }).click();
     await page.locator(selector).first().waitFor();
@@ -479,19 +516,10 @@ test('UI: quản lý, lọc báo cáo, xuất CSV và kiểm tra SQLite 5.000 đ
   await page.locator('#ledgerTo').fill('2000-01-01');
   await page.locator('#ledgerBody').getByText('Chưa có đơn trong khoảng đã chọn.').waitFor();
 
-  const { page: adminPage, errors } = await visit('/', { token: admin });
-  for (const name of ['accounts', 'general', 'audit', 'taxconfig', 'sync']) await tab(adminPage, 'admin', name);
-  await adminPage.locator('#sqlTestSize').selectOption('5000');
-  await adminPage.getByRole('button', { name: 'Chạy kiểm thử' }).click();
-  await adminPage.locator('#sqlTestResult').getByText(/chênh lệch 0/).waitFor();
-  const sqliteDownload = adminPage.waitForEvent('download');
-  await adminPage.getByRole('button', { name: /Tải bản sao SQLite/ }).click();
-  const db = new DatabaseSync(await (await sqliteDownload).path(), { readOnly: true });
-  try {
-    assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
-    assert.ok(db.prepare('SELECT COUNT(*) count FROM orders').get().count > 0);
-  } finally {
-    db.close();
-  }
+  const { page: managerPage, errors } = await visit('/', { token:admin });
+  await tab(managerPage, 'mgr', 'general');
+  assert.equal(await managerPage.locator('#view-admin').count(), 0);
+  const checked = await managerPage.evaluate(() => FnBSQL.stressTest(5000));
+  assert.equal(checked.count, 5000);
   assert.deepEqual(errors, []);
 });

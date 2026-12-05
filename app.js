@@ -17,19 +17,15 @@
   const modalControls = 'button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href]';
   const uiState = {
     activeRole: 'staff',
-    activeStaffTab: 'pos',        // 'pos' | 'tables' | 'kds' | 'zreport'
-    activeManagerTab: 'dashboard',// 'dashboard' | 'market-bom' | 'inventory' | 'payroll' | 'pnl'
-    activeAdminTab: 'rbac',       // 'rbac' | 'sync' | 'audit' | 'taxconfig'
+    activeStaffTab: 'pos',
+    activeManagerTab: 'dashboard',
     selectedCategory: 'ALL',      // 'ALL' | 'COFFEE' | 'TEA' | 'FREEZE' | 'PASTRY'
 
     searchQuery: '',
     historyPage: 0,
     ledgerPage: 0,
-    auditPage: 0,
     selectedCartUid: null,
     editor: null,
-    pendingPinCallback: null,
-    pendingPinReason: '',
     splitSelectedUids: {},
     splitMode: 'ITEMS',           // 'ITEMS' | 'EQUAL'
     splitEqualParts: 2,
@@ -53,11 +49,7 @@
 
   const MANAGER_HEADINGS = {
     dashboard: 'Tổng quan bán hàng', catalog: 'Thực đơn & ưu đãi', 'market-bom': 'Giá & định lượng', inventory: 'Kho nguyên liệu',
-    payroll: 'Nhân sự', pnl: 'Báo cáo bán hàng'
-  };
-
-  const ADMIN_HEADINGS = {
-    general: 'Cài đặt chung', accounts: 'Tài khoản nhân viên', rbac: 'Phân quyền thử nghiệm', sync: 'Cơ sở dữ liệu', audit: 'Nhật ký hệ thống', taxconfig: 'Cấu hình mô phỏng'
+    pnl: 'Báo cáo bán hàng', general: 'Cài đặt cửa hàng'
   };
 
   // ============================================================================
@@ -142,7 +134,7 @@
   }
 
   // ============================================================================
-  // 3. ROLE & SUB-TAB NAVIGATION (WITH RBAC ENFORCEMENT)
+  // 3. WORKSPACE NAVIGATION
   // ============================================================================
   function applyRoleUiSwitch(role) {
     if (!window.CafeCloud.viewAllowed(role)) return;
@@ -159,31 +151,7 @@
   }
 
   window.switchRole = function (role) {
-    if (!window.CafeCloud.viewAllowed(role)) return;
-    if (window.CafeCloud.isActive()) return applyRoleUiSwitch(role);
-    if (!['staff', 'members', 'manager', 'admin'].includes(role)) return;
-
-    // Enforce RBAC for Manager P&L & System Admin if restricted in RBAC matrix
-    if (role === 'manager' && uiState.activeRole !== 'manager') {
-      const chk = window.FnBDB.checkPermission('PERM_VIEW_PNL', 'MANAGER');
-      if (!chk.allowed) {
-        requireManagerPinOrExecute('PERM_VIEW_PNL', 'Truy cập phân hệ Quản lý & Báo cáo Lãi/Lỗ P&L', function () {
-          applyRoleUiSwitch('manager');
-        }, 'MANAGER');
-        return;
-      }
-    }
-    if (role === 'admin' && uiState.activeRole !== 'admin') {
-      const chk = window.FnBDB.checkPermission('PERM_SYS_CONFIG', 'ADMIN');
-      if (!chk.allowed) {
-        requireManagerPinOrExecute('PERM_SYS_CONFIG', 'Truy cập Bảng điều khiển System Admin', function () {
-          applyRoleUiSwitch('admin');
-        }, 'ADMIN');
-        return;
-      }
-    }
-
-    applyRoleUiSwitch(role);
+    if (['staff', 'members', 'manager'].includes(role)) applyRoleUiSwitch(role);
   };
 
   window.switchStaffTab = function (tab) {
@@ -200,54 +168,27 @@
   };
 
   window.switchManagerTab = function (tab) {
-    if (!window.CafeCloud.viewAllowed('manager')) return;
-    if (window.CafeCloud.isActive()) return activateManagerTabInternal(tab);
-    if (tab === 'pnl') {
-      const chk = window.FnBDB.checkPermission('PERM_VIEW_PNL', 'MANAGER');
-      if (!chk.allowed) {
-        requireManagerPinOrExecute('PERM_VIEW_PNL', 'Xem Báo cáo Tài chính Lãi/Lỗ P&L', function () {
-          activateManagerTabInternal(tab);
-        }, 'MANAGER');
-        return;
-      }
-    }
-    activateManagerTabInternal(tab);
+    if (Object.hasOwn(MANAGER_HEADINGS, tab) && window.CafeCloud.viewAllowed('manager')) activateManagerTabInternal(tab);
   };
 
   function activateManagerTabInternal(tab) {
     uiState.activeManagerTab = tab;
+    if (tab === 'market-bom') document.querySelector('.manager-tools').open = true;
     $('managerPageHeading').textContent = MANAGER_HEADINGS[tab];
     document.querySelectorAll('[data-mgr-tab]').forEach(function (btn) {
       const active = btn.dataset.mgrTab === tab;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active);
     });
-    ['dashboard', 'catalog', 'market-bom', 'inventory', 'payroll', 'pnl'].forEach(function (t) {
+    Object.keys(MANAGER_HEADINGS).forEach(function (t) {
       const panel = $('mgr-panel-' + t);
       if (panel) panel.classList.toggle('active', t === tab);
     });
     renderManagerView();
   }
 
-  window.switchAdminTab = function (tab) {
-    if (!window.CafeCloud.viewAllowed('admin')) return;
-    if (window.CafeCloud.isActive() && tab === 'rbac') tab = 'accounts';
-    uiState.activeAdminTab = tab;
-    $('adminPageHeading').textContent = ADMIN_HEADINGS[tab];
-    document.querySelectorAll('[data-admin-tab]').forEach(function (btn) {
-      const active = btn.dataset.adminTab === tab;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', active);
-    });
-    ['general', 'accounts', 'rbac', 'sync', 'audit', 'taxconfig'].forEach(function (t) {
-      const panel = $('admin-panel-' + t);
-      if (panel) panel.classList.toggle('active', t === tab);
-    });
-    renderAdminView();
-  };
-
   // ============================================================================
-  // 4. MODAL, THEME, DUAL-WINDOW & FULL 8/8 RBAC PIN VERIFICATION
+  // 4. MODALS, THEME AND CUSTOMER DISPLAY
   // ============================================================================
   window.openModal = function (modalId) {
     const el = $(modalId);
@@ -276,14 +217,7 @@
     }
   };
 
-  function canPairCustomerScreen() {
-    if (window.CafeCloud.isActive()) return true;
-    window.openStaffLogin('Đăng nhập bằng tài khoản thu ngân hoặc quản lý để ghép màn hình khách với quầy.');
-    return false;
-  }
-
   window.openDualWindow = async function () {
-    if (!canPairCustomerScreen()) return;
     const screen = window.open('', 'quay-ca-phe-customer');
     if (!screen) return showToast('Trình duyệt đã chặn cửa sổ', 'Cho phép mở cửa sổ để hiển thị màn hình quầy.', 'warning');
     try {
@@ -296,73 +230,20 @@
   };
 
   window.copyGuestScreen = async function () {
-    if (!canPairCustomerScreen()) return;
     try {
       await navigator.clipboard.writeText(await operations.counterUrl());
+      $('workstationUtilities').open = false;
       showToast('Đã sao chép link màn hình khách', 'Mở link trên máy hoặc máy tính bảng tại quầy.', 'success');
     } catch (error) { showToast('Chưa sao chép được liên kết', error.message, 'warning'); }
   };
 
-  window.openGeneralSettings = function () {
-    requireManagerPinOrExecute('PERM_SYS_CONFIG', 'Mở cài đặt chung', function () {
-      applyRoleUiSwitch('admin');
-      window.switchAdminTab('general');
-    }, 'ADMIN');
-  };
-
-  function requireManagerPinOrExecute(permId, reasonText, actionCallback, roleKeyOverride) {
-    if (window.CafeCloud.isActive()) {
-      const role = window.CafeCloud.actor().role;
-      const required = roleKeyOverride || 'CASHIER';
-      if (role === 'ADMIN' || role === required || role === 'MANAGER' && required !== 'ADMIN') {
-        actionCallback({ approvedByPin: false });
-      } else {
-        showToast('Thao tác cần vai trò phù hợp', 'Đăng nhập bằng tài khoản được cấp quyền.', 'warning');
-      }
-      return;
+  function runStoreAction(action, required = 'CASHIER') {
+    const role = window.CafeCloud.actor()?.role;
+    if (!role || role === 'ADMIN' || role === required || role === 'MANAGER' && required !== 'ADMIN') {
+      return action();
     }
-    const roleKey = roleKeyOverride || 'CASHIER';
-    const check = window.FnBDB.checkPermission(permId, roleKey);
-    if (check.allowed) {
-      actionCallback({ approvedByPin: false });
-      return;
-    }
-    if (!check.requirePin) {
-      showToast('Bị từ chối quyền truy cập (RBAC)', 'Vai trò ' + roleKey + ' không được cấp quyền "' + check.permissionName + '".', 'danger');
-      return;
-    }
-    uiState.pendingPinCallback = actionCallback;
-    uiState.pendingPinReason = reasonText || ('Chức năng "' + check.permissionName + '" yêu cầu Mã PIN Quản lý');
-    const reasonEl = $('pinModalReasonText');
-    if (reasonEl) {
-      reasonEl.innerHTML = escapeHtml(uiState.pendingPinReason) + '<br/><span style="font-size:11px; color:var(--text-muted);">(Vui lòng nhập Mã PIN Quản lý — Mã PIN kiểm thử mặc định: 1234)</span>';
-    }
-    const pinInput = $('managerPinInput');
-    if (pinInput) {
-      pinInput.value = '';
-      setTimeout(function () { pinInput.focus(); }, 60);
-    }
-    window.openModal('managerPinModal');
+    showToast('Thao tác chưa có trong phiên kết nối này', 'Kiểm tra tài khoản đang kết nối tại quầy.', 'warning');
   }
-
-  window.verifyManagerPinAndExecute = function () {
-    const pinInput = $('managerPinInput');
-    const entered = pinInput ? pinInput.value.trim() : '';
-    const st = window.FnBDB.getState();
-    const validPin = (st.taxConfig && st.taxConfig.managerOverridePin) ? String(st.taxConfig.managerOverridePin) : '1234';
-
-    if (!entered || entered !== validPin) {
-      showToast('Sai hoặc thiếu Mã PIN Quản lý!', 'Vui lòng nhập đúng Mã PIN Quản lý (Mặc định kiểm thử: 1234).', 'danger');
-      if (pinInput) { pinInput.value = ''; pinInput.focus(); }
-      return;
-    }
-    window.closeModal('managerPinModal');
-    const cb = uiState.pendingPinCallback;
-    uiState.pendingPinCallback = null;
-    if (typeof cb === 'function') {
-      cb({ approvedByPin: true, actor: 'Nhân viên (Duyệt PIN Quản lý #1234)' });
-    }
-  };
 
   // ============================================================================
   // 5. TOP NAVBAR & GLOBAL BADGES RENDERING
@@ -371,7 +252,7 @@
     const st = window.FnBDB.getState();
     const barista = window.CafeCloud.actor()?.role === 'BARISTA';
     $('btnMultiWindowSync').hidden = barista;
-    $('copyGuestScreen').hidden = barista;
+    $('copyGuestScreen').hidden = barista || !window.CafeCloud.isActive();
     $('parkedCountText').textContent = String(st.heldOrders.length);
     $('kdsPendingTabBadge').textContent = st.kdsTickets.length + ' đơn chờ';
 
@@ -597,9 +478,9 @@
   }
 
   window.quickAddProduct = function (itemId, sizeCode) {
-    requireManagerPinOrExecute('PERM_POS_SELL', 'Thêm món vào đơn', function () {
+    runStoreAction(function () {
       showItemEditor(itemId, { size: sizeCode });
-    }, 'CASHIER');
+    });
   };
 
   function itemModifiers(item) {
@@ -718,15 +599,10 @@
     const target = st.activeCart.items.find(function (i) { return i.uid === uid; });
     if (!target) return;
 
-    requireManagerPinOrExecute(
-      'PERM_VOID_ITEM',
-      'Xóa / Hủy món "' + target.name + ' (Size ' + target.size + ')" khỏi hóa đơn đang mở',
-      function (actorInfo) {
-        window.FnBDB.removeCartItem(uid, actorInfo);
-        showToast('Đã xóa món khỏi giỏ hàng', 'Đã xóa "' + target.name + '"' + (actorInfo.approvedByPin ? ' (Đã ghi nhận Audit Log duyệt PIN Quản lý)' : ''), 'warning');
-      },
-      'CASHIER'
-    );
+    runStoreAction(() => {
+      window.FnBDB.removeCartItem(uid);
+      showToast('Đã xóa món khỏi giỏ hàng', target.name, 'info');
+    });
   };
 
   window.openMemberLookupModal = () => operations.openMembers();
@@ -892,6 +768,7 @@
           if (completed) window.FnBDB.setCartMeta({ items: st.activeCart.items.filter(item => !selectedUids.includes(item.uid)), buzzerNumber: null });
         }
         if (!await confirmStoredOrder(completed)) return null;
+        operations.showLocalPaidOrder(completed);
         showReceiptPreviewModal(completed, completed.total, 0);
         return completed;
       } catch (error) {
@@ -956,26 +833,29 @@
   window.deleteHeldOrderByIndex = function (idx) {
     const order = window.FnBDB.getState().heldOrders[idx];
     if (!order) return;
-    requireManagerPinOrExecute('PERM_VOID_ITEM', 'Xóa đơn lưu tạm', function () {
+    runStoreAction(function () {
       window.FnBDB.deleteHeldCart(order.orderId);
       window.closeModal('dynamicActionModal');
-    }, 'CASHIER');
+    });
   };
 
   window.clearCurrentCart = function () {
-    const st = window.FnBDB.getState();
-    if (!st.activeCart.items.length) return;
-    requireManagerPinOrExecute('PERM_VOID_ITEM', 'Hủy toàn bộ các món đang chọn trong giỏ hàng hiện tại', function () {
-      window.FnBDB.clearCart();
-      showToast('Đã làm mới giỏ hàng', 'Giỏ hàng đã được xóa trắng để phục vụ khách tiếp theo.', 'info');
-    }, 'CASHIER');
+    const { orderId, items } = window.FnBDB.getState().activeCart;
+    if (!items.length) return;
+    openDynamicModal('Hủy đơn hiện tại', '<p>Các món trong đơn đang mở sẽ được xóa.</p>',
+      '<button type="button" class="btn-touch btn-outline" data-modal-focus onclick="window.closeModal(\'dynamicActionModal\')">Giữ đơn</button>' +
+      '<button type="button" class="btn-touch btn-danger" id="confirmClearCart">Hủy đơn</button>');
+    $('confirmClearCart').onclick = () => {
+      if (window.FnBDB.getState().activeCart.orderId === orderId) runStoreAction(() => window.FnBDB.clearCart());
+      window.closeModal('dynamicActionModal');
+    };
   };
 
   // ============================================================================
   // CHECKOUT & THERMAL RECEIPT MODAL (F9 & F10)
   // ============================================================================
   window.quickCashCheckout = function (cashGiven) {
-    requireManagerPinOrExecute('PERM_POS_SELL', 'Thanh toán đơn hàng tại quầy POS', function () {
+    runStoreAction(function () {
       const summary = window.FnBDB.getActiveCartSummary();
       if (!summary.cart.items.length) {
         showToast('Giỏ hàng trống!', 'Vui lòng chọn ít nhất 1 món trước khi thanh toán.', 'warning');
@@ -988,7 +868,7 @@
       }
       const change = Math.max(0, paid - summary.grandTotalPayable);
       window.processPayment('CASH', paid, change);
-    }, 'CASHIER');
+    });
   };
 
   async function confirmStoredOrder(order) {
@@ -1015,6 +895,7 @@
     }
     const given = cashGiven ?? completed.total;
     const change = changeAmount ?? Math.max(0, given - completed.total);
+    operations.showLocalPaidOrder(completed);
     showReceiptPreviewModal(completed, given, change);
     showToast('Đã ghi đơn ' + completed.orderNumber, 'Đã chuyển đơn đến quầy pha chế.', 'success');
     return completed;
@@ -1022,7 +903,7 @@
 
   window.processPayment = function (method = 'CASH', cashGiven, changeAmount) {
     if ($('staffPaymentCard') && $('dynamicActionModal').classList.contains('open')) return;
-    requireManagerPinOrExecute('PERM_POS_SELL', 'Thanh toán tại quầy', async function () {
+    runStoreAction(async function () {
       const summary = window.FnBDB.getActiveCartSummary();
       if (!summary.totalQty) {
         showToast('Giỏ hàng đang trống', 'Chọn món trước khi thanh toán.', 'warning');
@@ -1036,7 +917,7 @@
         return;
       }
       operations.showPayment(summary, method, (chip, reference) => completePayment(method, cashGiven, changeAmount, chip, reference));
-    }, 'CASHIER');
+    });
   };
 
   function showReceiptPreviewModal(order, cashGiven, changeAmount) {
@@ -1116,13 +997,10 @@
 
   window.triggerOpenCashDrawer = function () {
     if (uiState.drawerRequestPending) return;
-    requireManagerPinOrExecute(
-      'PERM_OPEN_DRAWER',
-      'Ghi yêu cầu mở két tiền mặt ngoài giao dịch (F11)',
-      async function ({ approvedByPin }) {
+    runStoreAction(async function () {
         uiState.drawerRequestPending = true;
         try {
-          window.FnBDB.recordCashDrawerRequest(approvedByPin);
+          window.FnBDB.recordCashDrawerRequest();
           await window.FnBSQL.flush();
           showToast('Đã ghi yêu cầu mở két', 'Người có quyền mở két bằng chìa khóa tại quầy.', 'info');
         } catch (error) {
@@ -1130,9 +1008,7 @@
         } finally {
           uiState.drawerRequestPending = false;
         }
-      },
-      'CASHIER'
-    );
+    });
   };
 
   window.reprintLastReceipt = function () {
@@ -1280,7 +1156,7 @@
   };
 
   window.bumpSingleKdsTicket = function (kdsId) {
-    requireManagerPinOrExecute('PERM_KDS_BUMP', 'Hoàn tất đơn pha chế trên KDS', async function () {
+    runStoreAction(async function () {
       const bumped = window.FnBDB.bumpKdsTicket(kdsId);
       if (!bumped) return;
       try {
@@ -1291,7 +1167,7 @@
   };
 
   window.bumpAllReadyTickets = function () {
-    requireManagerPinOrExecute('PERM_KDS_BUMP', 'Hoàn tất toàn bộ đơn trên KDS', function () {
+    runStoreAction(function () {
       const st = window.FnBDB.getState();
       const ids = (st.kdsTickets || []).map(function (k) { return k.id; });
       if (!ids.length) {
@@ -1466,7 +1342,7 @@
       case 'catalog': operations.renderCatalog(); break;
       case 'market-bom': renderMarketPriceAndBomPanel(); break;
       case 'inventory': renderInventoryAvtPanel(); break;
-      case 'payroll': renderPayrollPanel(); break;
+      case 'general': renderStoreSettings(); break;
       case 'pnl':
         renderSalesLedger();
         if ($('pnlScenario').open) window.renderPnlStatement();
@@ -1569,7 +1445,7 @@
   }
 
   window.openMarketQuote = function (rawId) {
-    requireManagerPinOrExecute('PERM_EDIT_MARKET_PRICE', 'Ghi nhận báo giá nguyên liệu', function () {
+    runStoreAction(function () {
       const materials = window.FnBDB.getState().rawMaterials;
       const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
       openDynamicModal('Nhập báo giá',
@@ -1615,7 +1491,7 @@
 
   // Fixed MED-05 / BUG-12: Interactive Modal for PO Goods Receipt
   window.openPurchaseOrderModal = function () {
-    requireManagerPinOrExecute('PERM_EDIT_MARKET_PRICE', 'Tạo Phiếu Nhập Kho PO mới', function () {
+    runStoreAction(function () {
       const st = window.FnBDB.getState();
       const opts = st.rawMaterials.map(function (r) {
         return '<option value="' + escapeHtml(r.id) + '">' + escapeHtml(r.sku + ' — ' + r.name + ' (WAC: ' + formatVND(r.movingWeightedAvgCost) + '/' + r.stockUnit + ')') + '</option>';
@@ -1914,7 +1790,7 @@
           '<select id="wasteRawSelect" class="search-input" style="padding:0 10px; margin-top:4px;">' + opts + '</select></div>' +
         '<div><label style="font-size:12px; font-weight:700;">Số lượng xuất hủy:</label>' +
           '<input type="number" min="0.1" step="0.5" id="wasteQtyInput" class="search-input mono" style="padding:0 10px; margin-top:4px;" value="2" /></div>' +
-        '<div><label style="font-size:12px; font-weight:700;">Lý do xuất hủy (Lưu Audit Log):</label>' +
+        '<div><label style="font-size:12px; font-weight:700;">Lý do xuất hủy:</label>' +
           '<input type="text" id="wasteReasonInput" class="search-input" style="padding:0 10px; margin-top:4px;" value="Hủy nguyên liệu mở nắp hết hạn cuối ca SOP" /></div>' +
         '<output id="wasteStatus" aria-live="polite"></output>' +
       '</div>',
@@ -1952,92 +1828,7 @@
     finally { button.disabled = false; }
   };
 
-  function renderPayrollPanel() {
-    const payroll = window.FnBDB.getPayrollSummary();
-    const body = $('payrollTableBody');
-    if (!body) return;
-
-    const rowsHtml = payroll.staff.map(function (emp) {
-      const rateDisplay = emp.type === 'FULL_TIME'
-        ? (formatVND(emp.baseSalary) + '/tháng')
-        : (formatVND(emp.hourlyRate) + '/giờ');
-
-      return (
-        '<tr>' +
-          '<td class="mono" style="font-weight:700;">' + escapeHtml(emp.code) + '</td>' +
-          '<td><strong>' + escapeHtml(emp.name) + '</strong><div style="font-size:11px; color:var(--text-muted);">' + escapeHtml(emp.shiftName) + '</div></td>' +
-          '<td><span class="status-pill info">' + escapeHtml(emp.role) + '</span></td>' +
-          '<td class="mono">' + emp.hoursWorked + 'h / ' + (emp.standardMonthlyHours || 208) + 'h</td>' +
-          '<td class="mono">' + rateDisplay + '</td>' +
-          '<td class="mono">' + emp.overtimeHours + 'h (' + formatVND(emp.otPay) + ')</td>' +
-          '<td class="mono" style="color:var(--status-success);">+' + formatVND(emp.allowance + emp.kpiBonus) + '</td>' +
-          '<td class="mono" style="font-size:12px;">DN: ' + formatVND(emp.employerInsurance) + '<br/><span style="color:var(--text-muted);">NV: -' + formatVND(emp.employeeInsuranceDeduction) + '</span></td>' +
-          '<td class="mono" style="text-align:right; font-weight:700; color:var(--status-success);">' + formatVND(emp.netTakeHomePay) + '</td>' +
-          '<td class="mono" style="text-align:right; font-weight:800; font-size:14px;">' + formatVND(emp.totalCompanyCost) + '</td>' +
-        '</tr>'
-      );
-    }).join('');
-
-    const totalRow =
-      '<tr style="background:var(--bg-surface-3); font-weight:800;">' +
-        '<td colspan="5">TỔNG QUỸ LƯƠNG &amp; CHI PHÍ NHÂN SỰ KẾT CHUYỂN VÀO P&amp;L (DÒNG 08)</td>' +
-        '<td class="mono">' + formatVND(payroll.totals.totalOtPay) + '</td>' +
-        '<td class="mono">+' + formatVND(payroll.totals.totalAllowance + payroll.totals.totalKpiBonus) + '</td>' +
-        '<td class="mono" style="font-size:12px;">DN: ' + formatVND(payroll.totals.totalEmployerInsurance) + '<br/>NV: -' + formatVND(payroll.totals.totalEmployeeInsurance) + '</td>' +
-        '<td class="mono" style="text-align:right; color:var(--status-success);">' + formatVND(payroll.totals.grandTotalNetTakeHome) + '</td>' +
-        '<td class="mono" style="text-align:right; font-size:16px; color:var(--brand-accent);">' + formatVND(payroll.totals.grandTotalLaborCost) + '</td>' +
-      '</tr>';
-
-    body.innerHTML = rowsHtml + totalRow;
-  }
-
-  // Fixed MED-05 / BUG-12: Interactive Modal for KPI Bonus
-  window.addBonusKpiToStaff = function () {
-    const st = window.FnBDB.getState();
-    const opts = st.staffPayroll.map(function (emp) {
-      return '<option value="' + escapeHtml(emp.id) + '">' + escapeHtml(emp.code + ' — ' + emp.name + ' (' + emp.role + ')') + '</option>';
-    }).join('');
-
-    openDynamicModal(
-      '🏆 THƯỞNG NÓNG KPI DOANH SỐ & CHẤT LƯỢNG CA CHO NHÂN VIÊN',
-      '<div style="display:flex; flex-direction:column; gap:12px;">' +
-        '<div><label style="font-size:12px; font-weight:700;">Chọn nhân viên nhận thưởng:</label>' +
-          '<select id="kpiStaffSelect" class="search-input" style="padding:0 10px; margin-top:4px;">' + opts + '</select></div>' +
-        '<div><label style="font-size:12px; font-weight:700;">Số tiền thưởng KPI cộng thêm (VNĐ):</label>' +
-          '<input type="number" min="50000" step="100000" id="kpiBonusAmountInput" class="search-input mono" style="padding:0 10px; margin-top:4px;" value="1000000" /></div>' +
-      '</div>',
-      '<button type="button" class="btn-touch btn-outline" onclick="window.closeModal(\'dynamicActionModal\')">Hủy</button>' +
-        '<button id="confirmKpiBonus" type="button" class="btn-touch btn-success" onclick="window.confirmKpiBonus()">Cộng thưởng</button>'
-    );
-  };
-
-  window.confirmKpiBonus = async function () {
-    const button = $('confirmKpiBonus');
-    if (!button || button.disabled) return;
-    const empId = $('kpiStaffSelect') ? $('kpiStaffSelect').value : '';
-    const amount = parsePositiveNumberStrict($('kpiBonusAmountInput') ? $('kpiBonusAmountInput').value : '', false);
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
-      showToast('Số tiền thưởng không hợp lệ!', 'Vui lòng nhập số dương > 0.', 'danger');
-      return;
-    }
-    const st = window.FnBDB.getState();
-    const target = st.staffPayroll.find(function (e) { return e.id === empId; });
-    if (!target) return;
-    button.disabled = true;
-    try {
-      if (!window.FnBDB.incrementStaffBonus(target.id, amount)) {
-        showToast('Số tiền thưởng không hợp lệ', 'Kiểm tra số tiền và nhân viên.', 'warning');
-        return;
-      }
-      await window.FnBSQL.flush();
-      if (button.isConnected) window.closeModal('dynamicActionModal');
-      showToast('Đã cộng thưởng KPI', formatVND(amount) + ' · ' + target.name, 'success');
-    } catch { /* Keep the form open when the server rejects the change. */ }
-    finally { button.disabled = false; }
-  };
-
   const ledgerPageSize = 50;
-  const auditPageSize = 25;
 
   function filteredLedger(limit, offset = 0) {
     const from = $('ledgerFrom').value;
@@ -2115,24 +1906,6 @@
     downloadFile('﻿' + csv, 'text/csv;charset=utf-8', 'so-ban-hang.csv');
   };
 
-  window.downloadSqlite = async function () {
-    try {
-      await window.FnBSQL.flush();
-      downloadFile(window.FnBSQL.export(), 'application/vnd.sqlite3', 'quay-ca-phe.sqlite');
-    } catch { /* The database status handler reports the write error. */ }
-  };
-
-  window.runSqlStress = function () {
-    const output = $('sqlTestResult');
-    try {
-      const result = window.FnBSQL.stressTest(Number($('sqlTestSize').value));
-      output.textContent = 'Đã đối soát ' + result.count.toLocaleString('vi-VN') + ' đơn trong ' +
-        result.milliseconds.toLocaleString('vi-VN') + ' ms. Tổng thu ' + formatVND(result.total) + ', chênh lệch 0 đ.';
-    } catch (error) {
-      output.textContent = error.message;
-    }
-  };
-
   window.renderPnlStatement = function () {
     const modeSelect = $('pnlCogsModeSelect');
     const mode = (modeSelect && modeSelect.value === 'WAC') ? 'ACCOUNTING' : 'MARKET';
@@ -2170,43 +1943,12 @@
   };
 
   // ============================================================================
-  // 9. ROLE 4: SYSTEM ADMIN (RBAC MATRIX, CLOUD-EDGE SYNC, AUDIT LOGS, TAX CONFIG)
+  // 9. STORE SETTINGS
   // ============================================================================
-  function renderAdminView() {
-    if (uiState.activeAdminTab === 'general') operations.renderSettings();
-    if (uiState.activeAdminTab === 'accounts') window.CafeCloud.renderAccounts();
+  function renderStoreSettings() {
+    operations.renderSettings();
+    if (uiState.taxConfigDirty) return;
     const st = window.FnBDB.getState();
-
-    // 4A. RBAC Matrix
-    const rbacBody = $('rbacMatrixTableBody');
-    if (uiState.activeAdminTab === 'rbac' && rbacBody) {
-      const roleKeys = ['CASHIER', 'BARISTA', 'MANAGER', 'ADMIN'];
-      rbacBody.innerHTML = (st.rbacPermissions || []).map(function (perm) {
-        const togglesHtml = roleKeys.map(function (rk) {
-          const allowed = Boolean(perm.roles[rk]);
-          return (
-            '<td style="text-align:center;">' +
-              '<button type="button" class="btn-touch ' + (allowed ? 'btn-success' : 'btn-outline') + '" ' +
-                'style="min-height:34px; padding:4px 12px; font-size:11px;" ' +
-                'onclick="window.onToggleRbac(\'' + escapeHtml(perm.id) + '\', \'' + rk + '\')">' +
-                (allowed ? '✅ Cho phép' : (perm.requirePinIfDenied ? '🔒 Cần PIN 1234' : '❌ Khóa')) +
-              '</button>' +
-            '</td>'
-          );
-        }).join('');
-
-        return (
-          '<tr>' +
-            '<td class="mono" style="font-weight:700;">' + escapeHtml(perm.id) + '</td>' +
-            '<td><strong>' + escapeHtml(perm.name) + '</strong><div style="font-size:11px; color:var(--text-muted);">Phân hệ: ' + escapeHtml(perm.module) + '</div></td>' +
-            togglesHtml +
-          '</tr>'
-        );
-      }).join('');
-    }
-
-    if (uiState.activeAdminTab === 'audit') renderAuditLogs();
-    if (uiState.activeAdminTab !== 'taxconfig' || uiState.taxConfigDirty) return;
     if (st.taxConfig) {
       const vatSel = $('cfgVatRate');
       if (vatSel && document.activeElement !== vatSel) {
@@ -2224,73 +1966,8 @@
     }
   }
 
-  function renderAuditLogs() {
-    const query = searchText($('auditSearch').value);
-    const day = $('auditDate').value;
-    const logs = (window.FnBDB.getState().auditLogs || []).filter(log =>
-      (!day || log.timestamp.startsWith(day)) && searchText([log.actor, log.action, log.entity, log.summary].join(' ')).includes(query));
-    const pages = Math.max(1, Math.ceil(logs.length / auditPageSize));
-    uiState.auditPage = Math.min(uiState.auditPage, pages - 1);
-    $('auditPageStatus').textContent = (uiState.auditPage + 1) + ' / ' + pages + ' · ' + logs.length + ' sự kiện';
-    $('auditPrevious').disabled = uiState.auditPage === 0;
-    $('auditNext').disabled = uiState.auditPage + 1 >= pages;
-    const offset = uiState.auditPage * auditPageSize;
-    $('auditLogsTableBody').innerHTML = logs.slice(offset, offset + auditPageSize).map(function (log) {
-        return (
-          '<tr>' +
-            '<td class="mono" style="font-size:12px;">' + escapeHtml(log.timestamp) + '</td>' +
-            '<td><strong>' + escapeHtml(log.actor) + '</strong></td>' +
-            '<td><span class="status-pill info">' + escapeHtml(log.role) + '</span></td>' +
-            '<td class="mono" style="font-weight:700; color:var(--brand-accent);">' + escapeHtml(log.action) + '</td>' +
-            '<td style="font-size:12px;">' + escapeHtml(log.summary) + '</td>' +
-            '<td>' +
-              '<button type="button" class="util-btn" onclick="window.inspectAuditLogDiff(\'' + escapeHtml(log.id) + '\')">' +
-                '<span>🔍 Xem Before/After JSON</span>' +
-              '</button>' +
-            '</td>' +
-          '</tr>'
-        );
-    }).join('') || '<tr><td colspan="6">Chưa có sự kiện phù hợp.</td></tr>';
-  }
-
-  window.onToggleRbac = function (permId, roleKey) {
-    requireManagerPinOrExecute('PERM_SYS_CONFIG', 'Thay đổi Ma trận Phân quyền RBAC hệ thống', function () {
-      const updated = window.FnBDB.toggleRbacPermission(permId, roleKey);
-      if (updated) {
-        showToast('Đã cập nhật Ma trận Phân quyền RBAC!', 'Quyền [' + updated.name + '] cho vai trò ' + roleKey + ' đã được thay đổi và lưu vết Audit Log.', 'info');
-      }
-    }, 'ADMIN');
-  };
-
-  window.inspectAuditLogDiff = function (logId) {
-    const st = window.FnBDB.getState();
-    const log = (st.auditLogs || []).find(function (l) { return l.id === logId; });
-    if (!log) return;
-    const body = $('auditDiffModalBody');
-    if (body) {
-      body.innerHTML =
-        '<div style="display:flex; flex-direction:column; gap:12px;">' +
-          '<div style="padding:10px 12px; border-radius:8px; background:var(--bg-surface-2); font-size:12px;">' +
-            '<strong>' + escapeHtml(log.id) + ' • ' + escapeHtml(log.action) + '</strong> — Thực hiện bởi: <strong>' + escapeHtml(log.actor) + '</strong> lúc ' + escapeHtml(log.timestamp) +
-            '<div style="margin-top:4px; color:var(--text-secondary);">' + escapeHtml(log.summary) + '</div>' +
-          '</div>' +
-          '<div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">' +
-            '<div>' +
-              '<div style="font-size:11px; font-weight:800; color:var(--status-warning); margin-bottom:4px;">TRẠNG THÁI TRƯỚC (BEFORE JSON):</div>' +
-              '<pre class="mono" style="padding:12px; border-radius:8px; background:var(--bg-surface-2); border:1px solid var(--border-subtle); font-size:11px; overflow-x:auto;">' + escapeHtml(log.beforeJson) + '</pre>' +
-            '</div>' +
-            '<div>' +
-              '<div style="font-size:11px; font-weight:800; color:var(--status-success); margin-bottom:4px;">TRẠNG THÁI SAU (AFTER JSON):</div>' +
-              '<pre class="mono" style="padding:12px; border-radius:8px; background:var(--bg-surface-2); border:1px solid var(--border-subtle); font-size:11px; overflow-x:auto;">' + escapeHtml(log.afterJson) + '</pre>' +
-            '</div>' +
-          '</div>' +
-        '</div>';
-    }
-    window.openModal('auditDiffModal');
-  };
-
   window.saveTaxAndOpexConfig = function () {
-    requireManagerPinOrExecute('PERM_SYS_CONFIG', 'Lưu cấu hình Thuế GTGT & Chi phí cố định OPEX', async function () {
+    runStoreAction(async function () {
       const form = $('taxAndOpexForm');
       const controls = $('taxAndOpexFields');
       if (controls.disabled || !form.reportValidity()) return;
@@ -2314,14 +1991,6 @@
         controls.disabled = false;
       }
     }, 'ADMIN');
-  };
-
-  window.resetAllPrototypeData = async function () {
-    if (!window.confirm('Xóa đơn, báo giá và thay đổi đã lưu trên trình duyệt này để nạp lại dữ liệu mẫu?')) return;
-    if (window.CafeCloud.isActive()) return;
-    window.FnBDB.resetDemoData();
-    try { await window.FnBSQL.flush(); } catch { return; }
-    showToast('Đã khôi phục Dữ liệu gốc Demo!', 'Toàn bộ Menu, Tồn kho, Giá thị trường và Báo cáo P&L đã trở về trạng thái chuẩn đã vá lỗi.', 'info');
   };
 
   window.savePrototypeFeedback = function () {
@@ -2413,7 +2082,7 @@
         label: item.isOutOfStock ? '🟢 Mở bán trở lại món này' : '⛔ Báo hết hàng tạm thời (86 Item)',
         danger: !item.isOutOfStock,
         action: function () {
-          requireManagerPinOrExecute('PERM_KDS_BUMP', 'Báo hết hàng / Mở bán trở lại món ' + item.name, function () {
+          runStoreAction(function () {
             const toggled = window.FnBDB.toggleMenuItemOutOfStock(item.id);
             if (toggled) {
               showToast(toggled.isOutOfStock ? 'Đã báo hết hàng (86)' : 'Đã mở bán trở lại', toggled.name, 'warning');
@@ -2437,10 +2106,10 @@
       {
         label: '🎁 Tặng món miễn phí 100% (Yêu cầu PIN 1234)',
         action: function () {
-          requireManagerPinOrExecute('PERM_COMP_ORDER', 'Tặng món miễn phí 100% (Complimentary): ' + ci.name, function () {
+          runStoreAction(function () {
             window.FnBDB.updateCartItem(uid, { isComplimentary: !ci.isComplimentary });
-            showToast('Đã áp dụng Tặng món 0đ (Duyệt PIN Quản lý)', ci.name + ' đã chuyển sang 0đ và lưu vết Audit Log.', 'success');
-          }, 'CASHIER');
+            showToast('Đã áp dụng tặng món', ci.name + ' đã chuyển sang 0đ.', 'success');
+          });
         }
       },
       { label: '✂️ Tách món này sang Hóa đơn phụ', hotkey: 'F7', action: function () { window.openSplitBillModal(); } },
@@ -2475,17 +2144,6 @@
             searchInput.value = '';
             renderPosCategoriesAndMenu();
           }
-        }
-      });
-    }
-
-    // Enter key inside Manager PIN input submits verification
-    const pinInp = $('managerPinInput');
-    if (pinInp) {
-      pinInp.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter') {
-          ev.preventDefault();
-          window.verifyManagerPinAndExecute();
         }
       });
     }
@@ -2602,7 +2260,6 @@
     if (uiState.activeRole === 'staff') renderStaffView();
     if (uiState.activeRole === 'members') operations.renderCustomers();
     if (uiState.activeRole === 'manager') renderManagerView();
-    if (uiState.activeRole === 'admin') renderAdminView();
   }
 
   function startLiveTimers() {
@@ -2639,13 +2296,12 @@
       const params = new URLSearchParams(window.location.search);
       const roleParam = params.get('role');
       const tabParam = params.get('tab');
-      if (roleParam && ['staff', 'members', 'manager', 'admin'].includes(roleParam)) {
+      if (roleParam && ['staff', 'members', 'manager'].includes(roleParam)) {
         uiState.activeRole = roleParam;
       }
       if (tabParam) {
         if (uiState.activeRole === 'staff' && ['pos', 'pickup', 'kds', 'delivery', 'history', 'zreport'].includes(tabParam)) uiState.activeStaffTab = tabParam;
-        if (uiState.activeRole === 'manager' && ['dashboard', 'catalog', 'market-bom', 'inventory', 'payroll', 'pnl'].includes(tabParam)) uiState.activeManagerTab = tabParam;
-        if (uiState.activeRole === 'admin' && ['general', 'accounts', 'rbac', 'sync', 'audit', 'taxconfig'].includes(tabParam)) uiState.activeAdminTab = tabParam;
+        if (uiState.activeRole === 'manager' && Object.hasOwn(MANAGER_HEADINGS, tabParam)) uiState.activeManagerTab = tabParam;
       }
     } catch (e) {
       // ignore
@@ -2663,6 +2319,7 @@
     }, true);
     window.FnBDB.subscribe(function () {
       renderAll();
+      operations.updateLocalScreen();
     });
 
     initKeyboardAndSearchEvents();
@@ -2684,11 +2341,8 @@
       if (order) showReceiptPreviewModal(order);
     });
     $('ledgerFilters').addEventListener('change', () => { uiState.ledgerPage = 0; renderSalesLedger(); });
-    $('auditFilters').addEventListener('input', () => { uiState.auditPage = 0; renderAuditLogs(); });
-    for (const [section, render] of [['ledger', renderSalesLedger], ['audit', renderAuditLogs]]) {
-      $(section + 'Previous').onclick = () => { uiState[section + 'Page']--; render(); };
-      $(section + 'Next').onclick = () => { uiState[section + 'Page']++; render(); };
-    }
+    $('ledgerPrevious').onclick = () => { uiState.ledgerPage--; renderSalesLedger(); };
+    $('ledgerNext').onclick = () => { uiState.ledgerPage++; renderSalesLedger(); };
     $('pnlScenario').addEventListener('toggle', event => {
       if (event.currentTarget.open) window.renderPnlStatement();
     });
@@ -2732,16 +2386,13 @@
     applyRoleUiSwitch(uiState.activeRole);
     if (uiState.activeRole === 'staff') window.switchStaffTab(uiState.activeStaffTab);
     if (uiState.activeRole === 'manager') activateManagerTabInternal(uiState.activeManagerTab);
-    if (uiState.activeRole === 'admin') window.switchAdminTab(uiState.activeAdminTab);
     window.CafeCloud.bind({
       enter(role) {
-        const view = role === 'ADMIN' ? 'admin' : role === 'MANAGER' ? 'manager' : 'staff';
+        const view = ['ADMIN', 'MANAGER'].includes(role) ? 'manager' : 'staff';
         if (role === 'BARISTA') uiState.activeStaffTab = 'kds';
-        if (role === 'ADMIN') uiState.activeAdminTab = 'accounts';
         applyRoleUiSwitch(view);
         if (view === 'staff') window.switchStaffTab(uiState.activeStaffTab);
         if (view === 'manager') activateManagerTabInternal(uiState.activeManagerTab);
-        if (view === 'admin') window.switchAdminTab(uiState.activeAdminTab);
       },
       toast: showToast, modal: openDynamicModal, escape: escapeHtml
     });

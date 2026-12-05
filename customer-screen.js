@@ -6,11 +6,15 @@
   try {
     sessionStorage.removeItem('cafe-staff-session-v5');
     sessionStorage.removeItem('cafe-counter-screen');
+    sessionStorage.removeItem('cafe-local-screen');
   } catch { /* Browsers may disable storage on the display device. */ }
   const { escapeHtml, formatVND, menuPhoto, createOrderRenderer } = window.CafeCounterView;
   const local = ['localhost', '127.0.0.1'].includes(location.hostname);
   const endpoint = local ? 'http://127.0.0.1:8791' : 'https://coffee-pos-shared-sql.vercel.app';
-  const code = new URLSearchParams(location.search).get('screen') || '';
+  const params = new URLSearchParams(location.search);
+  const code = params.get('screen') || '';
+  const localCode = params.get('local') || '';
+  const localScreen = /^[a-f0-9-]{36}$/i.test(localCode) && !code;
   const screen = /^[A-Za-z0-9_-]{20,80}$/.test(code) ? code : '';
   const unpairedMessage = 'Hãy mở màn hình khách từ máy thu ngân để xem đơn trực tiếp.';
   const labels = { coffee:'Cà phê', tea:'Trà', freeze:'Đá xay', bakery:'Bánh' };
@@ -119,7 +123,7 @@
   let catalogMarker = '';
   let trigger;
   let phase;
-  let mayPromote = !screen;
+  let mayPromote = !screen && !localScreen;
   let lastActivity = Date.now();
   let idleTimer;
   let slideTimer;
@@ -284,31 +288,34 @@
     }
   }, true);
 
+  function applyCatalog(data) {
+    const marker = JSON.stringify(data);
+    if (marker === catalogMarker) return;
+    catalogMarker = marker;
+    menu = data.menu;
+    $('customerBrand').textContent = data.brand.storeName || 'Quầy Cà Phê';
+    $('customerPromotionBrand').textContent = $('customerBrand').textContent;
+    $('customerBranch').textContent = data.brand.branchName || 'Tại quầy';
+    $('customerTagline').textContent = data.brand.tagline || 'Cà phê, trà và bánh tại quầy.';
+    $('customerOfferSection').hidden = !data.offers.length;
+    $('customerOffers').innerHTML = '<div class="customer-offer-grid">' + data.offers.map(offer => `
+      <article class="customer-offer"><strong>${escapeHtml(offer.title)}</strong>
+      <span>Giảm ${offer.type === 'PERCENT' ? Number(offer.value) + '%' : formatVND(offer.value)} · Mã ${escapeHtml(offer.code)}</span>
+      <small>${offer.minOrder ? 'Đơn từ ' + formatVND(offer.minOrder) : 'Theo điều kiện chương trình'}${offer.endsOn ? ' · Đến ' + escapeHtml(offer.endsOn) : ''}</small>
+      ${offer.code === 'TCH15' ? '<small>Áp dụng cho đơn có trà hoặc đá xay</small>' : offer.code === 'COMBOSANG' ? '<small>Áp dụng cho đơn có cà phê và bánh</small>' : ''}</article>`).join('') + '</div>';
+    renderMenu();
+    if (promotion.open) {
+      slides = promotionSlides();
+      if (slides.length) showPromotionSlide(0);
+      else promotion.close();
+    } else {
+      schedulePromotion();
+    }
+  }
+
   async function loadCatalog() {
     try {
-      const data = await api('/catalog');
-      const marker = JSON.stringify(data);
-      if (marker === catalogMarker) return;
-      catalogMarker = marker;
-      menu = data.menu;
-      $('customerBrand').textContent = data.brand.storeName || 'Quầy Cà Phê';
-      $('customerPromotionBrand').textContent = $('customerBrand').textContent;
-      $('customerBranch').textContent = data.brand.branchName || 'Tại quầy';
-      $('customerTagline').textContent = data.brand.tagline || 'Cà phê, trà và bánh tại quầy.';
-      $('customerOfferSection').hidden = !data.offers.length;
-      $('customerOffers').innerHTML = '<div class="customer-offer-grid">' + data.offers.map(offer => `
-        <article class="customer-offer"><strong>${escapeHtml(offer.title)}</strong>
-        <span>Giảm ${offer.type === 'PERCENT' ? Number(offer.value) + '%' : formatVND(offer.value)} · Mã ${escapeHtml(offer.code)}</span>
-        <small>${offer.minOrder ? 'Đơn từ ' + formatVND(offer.minOrder) : 'Theo điều kiện chương trình'}${offer.endsOn ? ' · Đến ' + escapeHtml(offer.endsOn) : ''}</small>
-        ${offer.code === 'TCH15' ? '<small>Áp dụng cho đơn có trà hoặc đá xay</small>' : offer.code === 'COMBOSANG' ? '<small>Áp dụng cho đơn có cà phê và bánh</small>' : ''}</article>`).join('') + '</div>';
-      renderMenu();
-      if (promotion.open) {
-        slides = promotionSlides();
-        if (slides.length) showPromotionSlide(0);
-        else promotion.close();
-      } else {
-        schedulePromotion();
-      }
+      applyCatalog(await api('/catalog'));
     } catch {
       if (!catalogMarker) $('customerMenuGrid').textContent = 'Chưa tải được thực đơn. Đang thử lại…';
     } finally {
@@ -316,17 +323,20 @@
     }
   }
 
+  function applyDisplay(reply) {
+    const openingPayment = phase !== 'PENDING' && reply.display?.phase === 'PENDING';
+    phase = reply.display?.phase;
+    showCounter(reply.paired ? reply.display : null, reply.paired
+      ? 'Đơn sẽ hiển thị khi thu ngân chọn món.' : 'Màn hình chưa ghép. ' + unpairedMessage, reply.paired);
+    if (dialog.open && openingPayment) dialog.close();
+    if (openingPayment && matchMedia('(max-width: 680px)').matches) {
+      $('customerBasket').scrollIntoView({ block:'start', behavior:'smooth' });
+    }
+  }
+
   async function refreshDisplay() {
     try {
-      const reply = await api('/display/' + screen);
-      const openingPayment = phase !== 'PENDING' && reply.display?.phase === 'PENDING';
-      phase = reply.display?.phase;
-      showCounter(reply.paired ? reply.display : null, reply.paired
-        ? 'Đơn sẽ hiển thị khi thu ngân chọn món.' : 'Màn hình chưa ghép. ' + unpairedMessage, reply.paired);
-      if (dialog.open && openingPayment) dialog.close();
-      if (openingPayment && matchMedia('(max-width: 680px)').matches) {
-        $('customerBasket').scrollIntoView({ block:'start', behavior:'smooth' });
-      }
+      applyDisplay(await api('/display/' + screen));
     } catch {
       phase = null;
       showCounter(null, 'Mất kết nối với quầy. Đang thử lại…', false);
@@ -335,7 +345,29 @@
     }
   }
 
-  renderOrder(null, screen ? 'Đang kết nối với quầy…' : `${code ? 'Mã ghép quầy không hợp lệ.' : 'Bạn đang xem thực đơn.'} ${unpairedMessage}`);
-  loadCatalog();
+  renderOrder(null, screen || localScreen ? 'Đang kết nối với quầy…' : `${code ? 'Mã ghép quầy không hợp lệ.' : 'Bạn đang xem thực đơn.'} ${unpairedMessage}`);
+  if (!localScreen) loadCatalog();
   if (screen) refreshDisplay();
+  if (localScreen) {
+    const channel = new BroadcastChannel('cafe-screen-' + localCode);
+    let lastReply = Date.now();
+    channel.onmessage = ({ data }) => {
+      if (!data || typeof data.paired !== 'boolean') return;
+      lastReply = Date.now();
+      if (data.catalog) applyCatalog(data.catalog);
+      applyDisplay(data);
+    };
+    const requestLocalOrder = () => {
+      if (Date.now() - lastReply >= 7000) {
+        phase = null;
+        showCounter(null, 'Chưa thấy máy bán hàng. Hãy mở lại màn hình khách từ quầy.', false);
+      }
+      channel.postMessage('refresh');
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) requestLocalOrder();
+    });
+    requestLocalOrder();
+    setInterval(requestLocalOrder, 2000);
+  }
 })();

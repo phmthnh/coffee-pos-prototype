@@ -1,0 +1,150 @@
+.top-navbar {
+  padding: 10px clamp(12px, 2vw, 28px);
+  gap: 12px;
+}
+.top-utilities { display: flex; flex-wrap: nowrap; gap: 8px; }
+.brand-titles .connection-badge[hidden] { display: none; }
+.app-shell :is(button, summary) { touch-action: manipulation; }
+.role-switcher { gap: 4px; }
+.role-tab-btn, .top-utilities .util-btn, .utility-menu > summary,
+#view-staff > .sub-nav-bar .sub-tab-btn, #btnParkedOrders {
+  min-height: 48px;
+  padding-inline: 14px;
+  font-size: 14px;
+}
+.top-utilities #btnMultiWindowSync:not([hidden]) { display: inline-flex; }
+.utility-menu { position: relative; }
+.utility-menu > summary { cursor: pointer; list-style: none; }
+.utility-menu > summary::-webkit-details-marker { display: none; }
+.utility-menu[open] > summary { border-color: var(--brand-primary); }
+.utility-menu-panel {
+  position: absolute;
+  z-index: 25;
+  right: 0;
+  top: calc(100% + 6px);
+  display: grid;
+  gap: 6px;
+  width: min(260px, calc(100vw - 22px));
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  background: var(--bg-surface-1);
+  box-shadow: 0 8px 24px #182a1e26;
+}
+.utility-menu-panel .util-btn { justify-content: flex-start; white-space: normal; text-align: left; }
+.utility-menu-panel #btnOpenFeedback, .utility-menu-panel #btnHotkeyGuide { display: inline-flex; }
+.utility-menu-panel [hidden] { display: none; }
+#view-staff > .sub-nav-bar { gap: 8px; padding-block: 6px; }
+#view-staff > .sub-nav-bar .sub-tabs { gap: 6px; }
+
+.pos-grid-layout {
+  grid-template-columns: minmax(0, 1fr) clamp(332px, 32vw, 500px);
+  gap: clamp(12px, 1.6vw, 23px);
+  padding: clamp(12px, 1.8vw, 24px);
+}
+.pos-menu-head h1 { font-size: clamp(24px, 2.6vw, 36px); }
+.pos-quick-tools .util-btn, .ticket-header .util-btn { min-height: 48px; padding-inline: 11px; }
+.pos-order-jump { display: none; }
+.pos-search-toolbar .search-input { height: 52px; font-size: 16px; }
+.pos-search-icon { top: 17px; }
+.pos-search-key { top: 16px; }
+.pos-categories-col .cat-touch-btn { min-height: 62px; font-size: 15px; }
+.pos-categories-col .cat-touch-btn small { font-size: 12px; }
+.pos-items-grid { grid-template-columns: repeat(auto-fill, minmax(min(164px, 100%), 1fr)); gap: 12px; }
+.product-touch-card { border-radius: 14px; padding: 7px; }
+.product-media { border-radius: 9px; }
+.product-copy { min-height: 76px; padding: 9px 7px; }
+.product-select .product-title { font-size: 15px; }
+.product-price-range { font-size: 14px; padding-right: 56px; }
+.product-add { width: 46px; height: 46px; font-size: 24px; border-radius: 11px; }
+.product-actions { width: 46px; height: 46px; top: 10px; right: 10px; border-radius: 11px; }
+.pos-grid-layout .pos-ticket-col { border-radius: 17px; box-shadow: 0 5px 20px #253d2510; }
+.ticket-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+.ticket-header { padding: 12px; }
+.order-heading { align-items: center; }
+.order-heading h2 { font-size: 22px; }
+#posChannelGroup { gap: 4px; }
+#posChannelGroup .channel-pill-btn { min-height: 46px; font-size: 12px; }
+.chip-select-label select, .ticket-header .member-crm-bar { min-height: 48px; font-size: 14px; }
+.member-crm-bar strong { font-size: 14px; }
+.order-pickup-options {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.order-pickup-options summary { min-height: 46px; padding: 12px 9px; cursor: pointer; }
+.order-pickup-options strong { float: right; color: var(--brand-accent); }
+.order-pickup-options label { padding: 0 8px 8px; }
+.ticket-items-scroll { overflow: visible; min-height: 70px; }
+.cart-item-card { padding: 6px 8px; }
+.cart-item-main { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 5px; }
+.cart-edit { grid-column: 1 / 3; min-height: 48px; }
+.cart-item-main > .qty-touch-btn { grid-area: 1 / 3; }
+.cart-qty-controls { grid-column: 1 / 3; }
+.cart-item-price { grid-column: 3; justify-self: end; font-size: 14px; }
+.cart-qty-controls .qty-touch-btn, .cart-item-main > .qty-touch-btn {
+  width: 46px;
+  min-width: 46px;
+  height: 46px;
+  font-size: 19px;
+}
+.order-item-copy strong { font-size: 14px; }
+.order-item-copy span { font-size: 12px; }
+.order-photo { width: 42px; height: 42px; }
+.ticket-order-tools { padding: 0 12px 10px; }
+.cash-options > summary { min-height: 46px; padding-block: 12px; font-size: 13px; cursor: pointer; }
+.ticket-quick-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 5px; }
+.ticket-util-btn, .cash-denom-btn { min-height: 46px; font-size: 13px; }
+.ticket-footer { flex: 0 0 auto; border-top: 1px solid var(--border-subtle); }
+.ticket-summary-box { padding: 10px 12px; border-radius: 11px; }
+.ticket-summary-box .summary-line { font-size: 13px; }
+.summary-total-line { font-size: 15px; }
+.summary-total-amount { font-size: clamp(23px, 2.3vw, 34px); font-variant-numeric: tabular-nums; }
+.checkout-cta-grid .btn-checkout-big { min-height: 59px; font-size: 15px; border-radius: 11px; }
+.editor-choices span, .editor-toppings label { min-height: 48px; font-size: 14px; }
+.editor-toppings input { width: 20px; height: 20px; }
+.item-editor :is(button, textarea, select), .modal-dialog :is(button, select) { min-height: 46px; }
+.item-editor footer .btn-primary { min-height: 54px; }
+.btn-touch.btn-danger { background: #a3251c; color: #fff; border: 1px solid #a3251c; }
+.ops-page .btn-touch { min-height: 48px; }
+
+.backoffice-nav .sub-tab-btn { min-height: 48px; font-size: 14px; }
+.manager-tools summary, .manager-advanced summary {
+  padding: 13px 14px;
+  cursor: pointer;
+  font-weight: 700;
+}
+.manager-tools { border-top: 1px solid var(--border-subtle); }
+.manager-tools .sub-tab-btn { width: 100%; }
+.manager-advanced summary { min-height: 48px; }
+.tax-settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 16px; }
+
+@media (pointer: coarse), (max-width: 880px) {
+  #view-staff .kbd-badge { display: none; }
+  .pos-search-toolbar .search-input { padding-right: 16px; }
+}
+@media (max-width: 800px) {
+  .backoffice-nav { flex-wrap: wrap; }
+  .manager-tools { flex-basis: 100%; }
+  .manager-tools summary { padding: 5px 8px; }
+  .manager-tools .sub-tab-btn { width: auto; }
+}
+@media (max-width: 680px) {
+  .top-navbar { gap: 6px; }
+  .role-switcher { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .role-tab-btn, .top-utilities .util-btn, .utility-menu > summary { font-size: 13px; padding-inline: 8px; }
+  #view-staff > .sub-nav-bar .sub-tab-btn, #btnParkedOrders { padding-inline: 9px; }
+  .pos-quick-tools { flex-wrap: wrap; justify-content: end; }
+  .pos-quick-tools .util-btn { font-size: 12px; padding-inline: 8px; }
+  .pos-order-jump { display: inline-flex; align-items: center; text-decoration: none; }
+  .pos-menu-scroll { min-height: 210px; }
+  .pos-center-col { flex: 0 0 auto; }
+  .pos-categories-col { grid-template-columns: repeat(5, minmax(54px, 1fr)); }
+  .pos-categories-col .cat-touch-btn { font-size: 12px; }
+  .pos-items-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ticket-scroll { overflow: visible; }
+}
+@media (max-width: 360px) {
+  .top-utilities #btnMultiWindowSync { max-width: 92px; white-space: normal; }
+  .pos-menu-head { align-items: flex-start; }
+}

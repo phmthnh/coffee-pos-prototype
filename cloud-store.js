@@ -36,15 +36,13 @@
 
   function status() {
     const badge = $('connectionBadge');
-    badge.hidden = !actor;
-    badge.textContent = !online ? 'Mất kết nối' : queued ? 'Đang đồng bộ…' : 'Đã đồng bộ';
-    badge.dataset.offline = String(!online);
+    badge.hidden = false;
+    badge.textContent = !actor ? 'Lưu trên máy này' : !online ? 'Mất kết nối' : queued ? 'Đang đồng bộ…' : 'Đã đồng bộ';
+    badge.dataset.offline = String(Boolean(actor) && !online);
   }
 
   function viewAllowed(role) {
-    if (!actor) return true;
-    if (role === 'staff') return true;
-    return ['manager','members'].includes(role) ? ['MANAGER','ADMIN'].includes(actor.role) : actor.role === 'ADMIN';
+    return !actor || role === 'staff' || ['MANAGER','ADMIN'].includes(actor.role);
   }
 
   function tabAllowed(tab) {
@@ -61,10 +59,7 @@
     document.querySelectorAll('[data-staff-tab]').forEach(button => {
       button.hidden = !tabAllowed(button.dataset.staffTab);
     });
-    document.querySelectorAll('[data-admin-tab="rbac"]').forEach(button => { button.hidden = Boolean(actor); });
-    const settingsButton = document.querySelector('.top-utilities button[onclick="window.openGeneralSettings()"]');
-    if (settingsButton) settingsButton.hidden = !viewAllowed('admin');
-    $('btnAccount').textContent = actor ? actor.username + ' · ' + roleLabels[actor.role] : 'Đăng nhập';
+    $('btnAccount').textContent = actor ? 'Dữ liệu chung · ' + actor.username : 'Kết nối dữ liệu chung';
     document.body.classList.toggle('signed-in', Boolean(actor));
     status();
   }
@@ -150,10 +145,11 @@
     actions.enter(actor.role);
   }
 
-  function openLogin(message = 'Dùng tài khoản được quản trị viên cấp.') {
+  function openLogin() {
+    $('workstationUtilities').open = false;
     if (actor) {
-      actions.modal('Phiên làm việc', '<p>' + actions.escape(actor.username) + ' · ' + roleLabels[actor.role] + '</p>',
-        '<button class="btn-touch btn-outline" type="button" id="logoutCloud">Đăng xuất</button>');
+      actions.modal('Dữ liệu chung', '<p>' + actions.escape(actor.username) + ' · ' + roleLabels[actor.role] + '</p>',
+        '<button class="btn-touch btn-outline" type="button" id="logoutCloud">Ngắt kết nối</button>');
       $('logoutCloud').onclick=async () => {
         try { await flush(); await request('/auth/logout',{method:'POST'}); }
         catch { /* Local logout still clears the credential on this terminal. */ }
@@ -162,18 +158,14 @@
       };
       return;
     }
-    $('staffLoginInfo').textContent = message;
     $('staffLogin').showModal();
   }
 
   async function bind(config) {
     actions = config;
+    status();
     window.openStaffLogin = openLogin;
-    $('staffLogin').addEventListener('cancel', event => event.preventDefault());
-    $('demoEntry').onclick = () => {
-      sessionStorage.setItem('cafe-local-demo','1');
-      $('staffLogin').close();
-    };
+    $('demoEntry').onclick = () => $('staffLogin').close();
     const form = $('staffLoginForm');
     form.onsubmit=async event => {
       event.preventDefault();
@@ -194,9 +186,7 @@
     };
     if (token) {
       try { activate(await request('/store')); }
-      catch { token=''; sessionStorage.removeItem(sessionKey); openLogin(); }
-    } else if (sessionStorage.getItem('cafe-local-demo')!=='1') {
-      openLogin();
+      catch { token=''; sessionStorage.removeItem(sessionKey); }
     }
     async function poll() {
       if (polling || document.hidden) return;
@@ -210,7 +200,6 @@
           status();
           if (failure.status===401) {
             sessionStorage.removeItem(sessionKey);
-            sessionStorage.removeItem('cafe-local-demo');
             location.reload();
           }
         }
@@ -218,66 +207,6 @@
     }
     poll();
     setInterval(poll, 2500);
-  }
-
-  async function renderAccounts() {
-    const body=$('staffAccounts');
-    if (actor?.role!=='ADMIN') {
-      body.innerHTML='<tr><td colspan="4">Đăng nhập quản trị viên để cấp tài khoản thật.</td></tr>';
-      $('createStaffAccount').disabled=true;
-      return;
-    }
-    $('createStaffAccount').disabled=false;
-    try {
-      const { rows } = await request('/accounts');
-      body.innerHTML=rows.map(account => `<tr><td>${actions.escape(account.username)}</td><td>${roleLabels[account.role]}</td>
-        <td>${account.enabled?'Đang hoạt động':'Đã khóa'}</td><td>${account.username==='admin'||account.username===actor.username?'':`
-          <button class="util-btn" type="button" data-edit-account="${actions.escape(account.username)}">Sửa</button>
-          <button class="util-btn" type="button" data-account="${actions.escape(account.username)}" data-enabled="${Boolean(account.enabled)}">${account.enabled?'Khóa':'Mở khóa'}</button>`}</td></tr>`).join('');
-      body.querySelectorAll('[data-account]').forEach(button => { button.onclick=async () => {
-        button.disabled = true;
-        try { await request('/accounts/'+button.dataset.account,{method:'PATCH',body:{enabled:button.dataset.enabled!=='true'}}); renderAccounts(); }
-        catch (failure) { button.disabled = false; actions.toast('Chưa đổi được tài khoản',failure.message,'warning'); }
-      }; });
-      body.querySelectorAll('[data-edit-account]').forEach(button => {
-        button.onclick = () => openAccountEditor(rows.find(account => account.username === button.dataset.editAccount));
-      });
-      $('createStaffAccount').onclick = () => openAccountEditor();
-    } catch (failure) { body.textContent=failure.message; }
-  }
-
-  function openAccountEditor(account) {
-    const editing = Boolean(account);
-    actions.modal(editing ? 'Sửa tài khoản · ' + account.username : 'Thêm tài khoản nhân viên',
-      `<form id="newAccountForm" class="ops-form modal-ops-form">
-        ${editing ? '' : '<label>Tài khoản<input name="username" required minlength="3" maxlength="32"></label>'}
-        <label>Vai trò<select name="role">${Object.entries(roleLabels).map(([id,label]) =>
-          `<option value="${id}"${account?.role === id ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
-        <label class="form-note">${editing ? 'Mật khẩu mới (bỏ trống để giữ mật khẩu hiện tại)' : 'Mật khẩu từ 12 ký tự'}
-          <input name="password" type="password" ${editing ? '' : 'required'} minlength="12" maxlength="200" autocomplete="new-password"></label>
-        ${editing ? '<p class="form-note">Thay đổi vai trò hoặc mật khẩu sẽ đăng xuất tài khoản khỏi các máy đang sử dụng.</p>' : ''}
-        <output aria-live="polite"></output></form>`,
-      '<button id="accountSubmit" type="submit" form="newAccountForm" class="btn-touch btn-primary">' + (editing ? 'Lưu tài khoản' : 'Cấp tài khoản') + '</button>');
-    $('newAccountForm').onsubmit = async event => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      const button = $('accountSubmit');
-      if (button.disabled) return;
-      button.disabled = true;
-      try {
-        const data = Object.fromEntries(new FormData(form));
-        if (editing) {
-          const body = { ...(data.role !== account.role && { role:data.role }), ...(data.password && { password:data.password }) };
-          if (Object.keys(body).length) await request('/accounts/' + account.username, { method:'PATCH', body });
-        } else {
-          await request('/accounts', { method:'POST', body:data });
-        }
-        form.reset();
-        if (button.isConnected) window.closeModal('dynamicActionModal');
-        renderAccounts();
-      } catch (error) { form.querySelector('output').textContent = error.message; }
-      finally { button.disabled = false; }
-    };
   }
 
   async function splitCheckout(selected, expectedTotal, buzzerNumber, paymentReference) {
@@ -292,7 +221,7 @@
     screen.sessionStorage.removeItem(sessionKey);
   }
 
-  window.CafeCloud = { bind, isolateGuestWindow, renderAccounts, viewAllowed, tabAllowed, flush, splitCheckout,
+  window.CafeCloud = { bind, isolateGuestWindow, viewAllowed, tabAllowed, flush, splitCheckout,
     isActive:()=>working, actor:()=>actor, token:()=>token, endpoint,
     request };
 })(window);

@@ -13,6 +13,7 @@
     try { return storage.getItem(name) || ''; } catch { return ''; }
   };
   const screenStorage = 'cafe-counter-screen';
+  const localScreenStorage = 'cafe-local-screen';
 
   window.createCafeOperations = function ({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers }) {
     const state = () => window.FnBDB.getState();
@@ -26,6 +27,10 @@
     let pairedScreen;
     let pairing;
     let pendingPayment = null;
+    let localScreen;
+    let localChannel;
+    let localPaidOrder;
+    let localPaymentSummary;
     let settingsBaseline = null;
     let displayUpdate = Promise.resolve();
     let memberPage = 0;
@@ -92,9 +97,9 @@
           if (form.elements[name]) form.elements[name].value = value;
         }
       }
-      $('sharedSettingsStatus').textContent = window.CafeCloud?.isActive()
-        ? 'Phiên này dùng Turso để đồng bộ hồ sơ, đơn hàng và hàng đợi nhận đồ.'
-        : 'Phiên dữ liệu mẫu lưu trên thiết bị. Mở Đăng nhập để dùng tài khoản nhân viên.';
+      $('sharedSettingsStatus').textContent = connected()
+        ? 'Đang dùng dữ liệu chung giữa các thiết bị.'
+        : 'Đơn và hồ sơ được lưu trên trình duyệt này. Có thể kết nối dữ liệu chung từ Công cụ.';
     }
 
     function setSettingsEvents() {
@@ -322,23 +327,25 @@
         }
         return;
       }
-      result.innerHTML = `<div class="vip-card"><strong>${escapeHtml(member.name)}</strong><span>${escapeHtml(member.phone)} · ${escapeHtml(vipTiers[member.tier] || member.tier)}</span>
+      result.innerHTML = `<div class="vip-card"><strong>${escapeHtml(member.name)}</strong><span>${escapeHtml(member.phone)} · ${escapeHtml(tierNames[member.tier] || member.tier)} · Giảm ${member.discountPct}%</span>
         <span>${member.points.toLocaleString('vi-VN')} điểm · Chi tiêu ${formatVND(member.totalSpent)}</span></div>
         <div class="ops-form-actions"><button type="button" class="btn-touch btn-primary" id="attachVip">Gắn vào đơn</button>
-        ${shared && window.CafeCloud.actor()?.role !== 'CASHIER' ? '<button type="button" class="btn-touch btn-outline" id="editVip">Sửa hồ sơ</button>' : ''}</div>`;
+        ${(!shared || window.CafeCloud.actor()?.role !== 'CASHIER') ? '<button type="button" class="btn-touch btn-outline" id="editVip">Sửa hồ sơ</button>' : ''}</div>`;
       $('attachVip').onclick = () => attachMember(member, shared);
-      if ($('editVip')) $('editVip').onclick = () => editMember(member, member.phone, true);
+      if ($('editVip')) $('editVip').onclick = () => editMember(member, member.phone, shared);
     }
 
     function editMember(member, phone, shared, onSaved) {
+      const tiers = !shared ? tierNames : window.CafeCloud.actor()?.role === 'CASHIER' ? { MEMBER:vipTiers.MEMBER } : vipTiers;
       formModal(member ? 'Sửa hồ sơ thành viên' : 'Đăng ký khách hàng', 'memberForm',
         field('name', 'Họ và tên', member?.name, 'required maxlength="100"') +
         field('phone', 'Số điện thoại', phone, 'type="tel" maxlength="20" required') +
-        `<label>Hạng khởi điểm<select name="tier">${select(shared && window.CafeCloud.actor()?.role === 'CASHIER' ? { MEMBER: vipTiers.MEMBER } : vipTiers, member?.floorTier || member?.tier || 'MEMBER')}</select></label>`,
+        `<label>${shared ? 'Hạng khởi điểm' : 'Hạng'}<select name="tier">${select(tiers, member?.floorTier || member?.tier || 'MEMBER')}</select></label>`,
         async data => {
           const result = shared ? await request(member ? '/members/' + member.id : '/members', {
             method: member ? 'PATCH' : 'POST', body: data
           }) : { member: window.FnBDB.upsertDemoMember(data, member?.id) };
+          if (!shared) await window.FnBSQL.flush();
           if (onSaved) return onSaved(result.member);
           openMembers();
           $('vipLookupForm').elements.phone.value = result.member.phone;
@@ -346,28 +353,45 @@
         });
     }
 
+    function localMemberOrders(id) {
+      return state().completedOrders.filter(order => order.isSessionOrder && order.memberId === id)
+        .map(order => ({ ...order, status:order.refund?.status === 'REFUNDED' ? 'REFUNDED'
+          : order.refund?.status === 'PENDING' ? 'REFUND_PENDING' : 'PAID' }));
+    }
+
+    function localMembers(query) {
+      const search = query.trim().toLocaleLowerCase('vi');
+      const members = state().loyaltyMembers
+        .filter(member => member.name.toLocaleLowerCase('vi').includes(search) || member.phone.includes(search))
+        .map(member => ({ ...member, paidOrders:localMemberOrders(member.id).filter(order => order.status === 'PAID').length }));
+      return { members, hasNext:false, tiers:[] };
+    }
+
     async function renderCustomers() {
       if (!$('view-members').classList.contains('active')) return;
       const status = $('memberDirectoryStatus');
       const register = $('registerMember');
       const rows = $('memberDirectoryRows');
-      const canManage = connected() && ['MANAGER','ADMIN'].includes(window.CafeCloud.actor()?.role);
+      const shared = connected();
+      const canManage = !shared || ['MANAGER','ADMIN'].includes(window.CafeCloud.actor()?.role);
       register.disabled = !canManage;
       if (!canManage) {
         rows.replaceChildren();
-        status.textContent = 'Đăng nhập quản lý hoặc quản trị để xem hồ sơ cửa hàng.';
+        status.textContent = 'Hồ sơ khách hàng chỉ xuất hiện trong phiên kết nối của quản lý.';
         $('memberPageNav').hidden = true;
         return;
       }
       const sequence = ++memberRead;
       try {
-        const data = await request('/members', { query:{ q:$('memberSearch').value, page:memberPage } });
+        const q = $('memberSearch').value;
+        const data = shared ? await request('/members', { query:{ q, page:memberPage } }) : localMembers(q);
         if (sequence !== memberRead || !$('view-members').classList.contains('active')) return;
         status.textContent = data.members.length ? '' : 'Chưa tìm thấy khách hàng.';
         $('memberPageNav').hidden = !memberPage && !data.hasNext;
         $('memberPage').textContent = 'Trang ' + (memberPage + 1);
         $('memberPrevious').disabled = memberPage === 0;
         $('memberNext').disabled = !data.hasNext;
+        $('memberTierPolicy').closest('details').hidden = !shared;
         $('memberTierPolicy').innerHTML = data.tiers.map(tier => `<li><strong>${tierNames[tier.id]}</strong>
           · từ ${tier.minimumOrders} đơn · giảm ${tier.discountPct}%</li>`).join('');
         rows.innerHTML = data.members.map(member => `<tr><td><strong>${escapeHtml(member.name)}</strong><br><small>${escapeHtml(member.phone)}</small></td>
@@ -379,7 +403,7 @@
         rows.querySelectorAll('[data-edit-member]').forEach(button => {
           button.onclick = () => {
             const member = data.members.find(entry => entry.id === button.dataset.editMember);
-            editMember(member, member.phone, true, () => {
+            editMember(member, member.phone, shared, () => {
               window.closeModal('dynamicActionModal');
               renderCustomers();
             });
@@ -392,13 +416,15 @@
 
     async function showCustomerHistory(id, page = 0) {
       try {
-        const { member, orders, hasNext } = await request('/members/' + id + '/orders', { query:{ page } });
+        const shared = connected();
+        const { member, orders, hasNext } = shared ? await request('/members/' + id + '/orders', { query:{ page } })
+          : { member:localMembers('').members.find(entry => entry.id === id), orders:localMemberOrders(id), hasNext:false };
         const purchaseStatus = { PAID:'Đã thanh toán', REFUND_PENDING:'Chờ hoàn tiền', REFUNDED:'Đã hoàn tiền' };
-        const progress = member.nextTier ? `Còn ${member.ordersToNextTier} đơn để lên hạng ${tierNames[member.nextTier]}.` : 'Đã đạt hạng cao nhất.';
+        const progress = !shared ? '' : member.nextTier ? ` · Còn ${member.ordersToNextTier} đơn để lên hạng ${tierNames[member.nextTier]}.` : ' · Đã đạt hạng cao nhất.';
         openDynamicModal('Lịch sử mua · ' + member.name,
           `<div class="vip-card"><strong>${escapeHtml(member.phone)}</strong>
             <span>${tierNames[member.tier]} · Giảm ${member.discountPct}% · ${member.paidOrders} đơn hợp lệ · ${member.points} điểm</span>
-            <span>Thực chi ${formatVND(member.totalSpent)} · ${progress}</span></div>
+            <span>Thực chi ${formatVND(member.totalSpent)}${progress}</span></div>
           <div class="member-order-list">${orders.map(order => `<article class="refund-order">
             <div><strong>${escapeHtml(order.orderNumber)} · ${escapeHtml(order.timestamp)}</strong>
             <small>${purchaseStatus[order.status]}</small>
@@ -419,7 +445,7 @@
           <div class="ops-form-actions"><button type="submit" class="btn-touch btn-primary">Tra cứu</button>
           <button type="button" class="btn-touch btn-outline" id="createVip">Tạo hồ sơ mới</button>
           <output aria-live="polite"></output></div>
-          <p class="form-note">${shared ? '1 điểm cho mỗi 10.000đ đã ghi nhận.' : 'Hồ sơ mẫu để kiểm thử. Kết nối máy chủ trong Cài đặt chung để lưu hồ sơ thật.'}</p>
+          <p class="form-note">${shared ? '1 điểm cho mỗi 10.000đ đã ghi nhận.' : 'Hồ sơ được lưu trên trình duyệt này.'}</p>
         </form><div id="vipResult"></div>`,
         closeButton + (state().activeCart.customerId ? '<button type="button" class="btn-touch btn-outline" id="detachVip">Bỏ khách khỏi đơn</button>' : ''));
       const form = $('vipLookupForm');
@@ -461,7 +487,10 @@
     }
 
     function publishPayment(display, reference = display?.reference) {
-      if (!connected()) return;
+      if (!connected()) {
+        updateLocalScreen();
+        return;
+      }
       displayUpdate = displayUpdate.catch(() => {}).then(async () => {
         const screen = await ensureScreen();
         if (display) await window.FnBSQL.flush();
@@ -473,10 +502,68 @@
     }
 
     async function counterUrl() {
-      if (!connected()) throw new Error('Đăng nhập ở máy bán hàng để ghép màn hình khách.');
       const url = new URL('customer.html', location.href);
-      url.searchParams.set('screen', await ensureScreen());
+      if (connected()) {
+        url.searchParams.set('screen', await ensureScreen());
+      } else {
+        if (!localChannel) bindLocalScreen(crypto.randomUUID());
+        url.searchParams.set('local', localScreen);
+      }
       return url.href;
+    }
+
+    function bindLocalScreen(code) {
+      localScreen = code;
+      try { sessionStorage.setItem(localScreenStorage, code); } catch { /* The open window can still update. */ }
+      localChannel = new BroadcastChannel('cafe-screen-' + code);
+      localChannel.onmessage = event => {
+        if (event.data === 'refresh') updateLocalScreen();
+      };
+    }
+
+    function updateLocalScreen() {
+      if (!localChannel) return;
+      if (connected()) {
+        localChannel.postMessage({ paired:false });
+        localChannel.close();
+        localChannel = null;
+        try { sessionStorage.removeItem(localScreenStorage); } catch { /* Storage may be disabled. */ }
+        return;
+      }
+      const shop = state();
+      const summary = window.FnBDB.getActiveCartSummary();
+      const items = lines => lines.map(({ itemId, name, qty, size, sugar, ice, toppings, lineTotal }) => ({
+        itemId, name, qty, size, sugar, ice, toppings:(toppings || []).map(topping => topping.name || topping), lineTotal
+      }));
+      const draft = info => ({
+        orderNumber:info.cart.orderNumber, items:items(info.cart.items),
+        total:info.grandTotalPayable, pricing:info.customerPricing
+      });
+      const payment = pendingPayment?.expiresAt > Date.now() && localPaymentSummary?.();
+      const paid = shop.completedOrders.find(order => order.id === localPaidOrder);
+      let display = null;
+      if (summary.totalQty) {
+        localPaidOrder = null;
+        display = { phase:'DRAFT', ...draft(summary) };
+      } else if (paid && !paid.refund && ['PREPARING', 'READY'].includes(paid.pickupStatus)) {
+        display = { phase:'PAID', method:paid.paymentMethod, orderNumber:paid.orderNumber, total:paid.total,
+          pickupStatus:paid.pickupStatus, items:items(paid.items), pricing:paid.customerPricing || window.FnBDB.customerOrderPricing(paid) };
+      }
+      if (payment) {
+        const { method, reference, bank, account, owner, bankName } = pendingPayment;
+        display = { phase:'PENDING', ...draft(payment), method, reference,
+          ...(method === 'VIETQR' && { bank, account, owner, bankName }) };
+      }
+      const { storeName, branchName, tagline } = settings();
+      const menu = shop.menuItems.filter(item => !item.archived && !item.isOutOfStock)
+        .map(({ id, name, prices, iconType, description, photoUrl }) => ({ id, name, prices, iconType, description, photoUrl }));
+      localChannel.postMessage({ paired:true, display, catalog:{
+        brand:{ storeName, branchName, tagline }, menu, offers:window.FnBDB.publishedOffers()
+      } });
+    }
+
+    function showLocalPaidOrder(order) {
+      if (!connected()) localPaidOrder = order.id;
     }
 
     function showPayment(summary, method, onConfirm, currentSummary = () => window.FnBDB.getActiveCartSummary()) {
@@ -484,7 +571,7 @@
       const chips = window.FnBDB.pickupChipOptions();
       display.buzzerNumber = chips.includes(Number(summary.cart.buzzerNumber)) ? Number(summary.cart.buzzerNumber) : chips[0];
       if (!display.buzzerNumber) return showToast('Hết chip trống', 'Thu lại chip đã giao trước khi nhận tiền.', 'warning');
-      if (connected() && method === 'VIETQR' && !display.bank) return showToast('Chưa cấu hình VietQR', 'Quản trị viên cần lưu tài khoản nhận tiền.', 'warning');
+      if (method === 'VIETQR' && !display.bank) return showToast('Chưa cấu hình VietQR', 'Lưu tài khoản nhận tiền trong Cài đặt cửa hàng.', 'warning');
       const signature = JSON.stringify(summary.cart);
       openDynamicModal(method === 'CASH' ? 'Kiểm tra đơn thu tiền mặt' : 'Kiểm tra đơn VietQR',
         '<div class="payment-review">' + summary.cart.items.map(item =>
@@ -495,6 +582,10 @@
         '<button type="button" class="btn-touch btn-primary" id="confirmQrPayment">Xác nhận đã nhận tiền</button>');
       drawPayment($('staffPaymentCard'), display);
       pendingPayment = display;
+      if (!connected()) localPaymentSummary = () => {
+        const current = currentSummary();
+        return JSON.stringify(current.cart) === signature ? current : null;
+      };
       publishPayment(display);
       $('cancelQrPayment').onclick = () => window.closeModal('dynamicActionModal');
       $('copyCounterLink').onclick = async () => {
@@ -529,6 +620,7 @@
       if (modalId !== 'dynamicActionModal' || !pendingPayment) return;
       const { reference } = pendingPayment;
       pendingPayment = null;
+      localPaymentSummary = null;
       publishPayment(null, reference);
     }
 
@@ -621,9 +713,11 @@
     function bind() {
       applyStoreSettings();
       setSettingsEvents();
+      const previousScreen = stored(sessionStorage, localScreenStorage);
+      if (previousScreen && !window.CafeCloud.token()) bindLocalScreen(previousScreen);
       ['deliveryChannel', 'deliveryStatus', 'deliverySearch'].forEach(id => $(id).addEventListener('input', renderDelivery));
       ['catalogSearch', 'catalogStatus'].forEach(id => $(id).addEventListener('input', renderCatalog));
-      $('registerMember').onclick = () => editMember(null, '', true, member => {
+      $('registerMember').onclick = () => editMember(null, '', connected(), member => {
         window.closeModal('dynamicActionModal');
         memberPage = 0;
         $('memberSearch').value = member.phone;
@@ -647,6 +741,6 @@
     }
 
     return { bind, settings, applyStoreSettings, renderSettings, renderDelivery, renderCatalog, renderPickup, openMembers, openOffers,
-      showPayment, clearPendingPayment, counterUrl, renderCustomers };
+      showPayment, clearPendingPayment, counterUrl, renderCustomers, updateLocalScreen, showLocalPaidOrder };
   };
 })(window);
