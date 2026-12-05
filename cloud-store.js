@@ -12,11 +12,6 @@
   let lastError;
   let working = false;
   let actions;
-  const guestParams = new URLSearchParams(location.search);
-  const guestLive = () => guestParams.get('role') === 'customer' && guestParams.get('view') === 'guest' && guestParams.get('live') === '1';
-  let catalog = null;
-  let catalogMarker = '';
-  let catalogRefreshedAt = 0;
   let polling = false;
   let online = false;
   const mutationNames = [
@@ -47,9 +42,9 @@
   }
 
   function viewAllowed(role) {
-    if (!actor || role === 'customer') return true;
+    if (!actor) return true;
     if (role === 'staff') return true;
-    return role === 'manager' ? ['MANAGER','ADMIN'].includes(actor.role) : actor.role === 'ADMIN';
+    return ['manager','members'].includes(role) ? ['MANAGER','ADMIN'].includes(actor.role) : actor.role === 'ADMIN';
   }
 
   function tabAllowed(tab) {
@@ -196,31 +191,18 @@
         $('staffLoginStatus').textContent=failure.message;
       } finally { button.disabled=false; }
     };
-    const guest = new URLSearchParams(location.search).get('role') === 'customer' && document.body.classList.contains('guest-display');
-    if (token && !guest) {
+    if (token) {
       try { activate(await request('/store')); }
       catch { token=''; sessionStorage.removeItem(sessionKey); openLogin(); }
-    } else if (!guest && sessionStorage.getItem('cafe-local-demo')!=='1') {
+    } else if (sessionStorage.getItem('cafe-local-demo')!=='1') {
       openLogin();
     }
     async function poll() {
       if (polling || document.hidden) return;
-      if (!actor && !guest) return;
+      if (!actor) return;
       polling=true;
       try {
         if (actor && !queued) await refresh();
-        if (guestLive()) {
-          if (Date.now() - catalogRefreshedAt >= 10000) {
-            const next = await request('/catalog', { authenticated: false });
-            catalogRefreshedAt = Date.now();
-            const marker = JSON.stringify(next);
-            if (catalogMarker !== marker) {
-              catalog = next;
-              catalogMarker = marker;
-              actions.publicUpdate();
-            }
-          }
-        }
       } catch (failure) {
         if (actor) {
           online=false;
@@ -304,12 +286,17 @@
     return window.FnBDB.getState().completedOrders.find(order=>order.id==='ORD-'+id);
   }
 
+  async function dismissCustomerRequest(id) {
+    enqueue('dismissCustomerRequest', [id], crypto.randomUUID());
+    await flush();
+  }
+
   function isolateGuestWindow(screen) {
     screen.opener = null;
     screen.sessionStorage.removeItem(sessionKey);
   }
 
-  window.CafeCloud = { bind, isolateGuestWindow, renderAccounts, viewAllowed, tabAllowed, flush, splitCheckout,
+  window.CafeCloud = { bind, isolateGuestWindow, renderAccounts, viewAllowed, tabAllowed, flush, splitCheckout, dismissCustomerRequest,
     isActive:()=>working, actor:()=>actor, token:()=>token, endpoint,
-    request, guestLive, publicCatalog:()=>catalog };
+    request };
 })(window);

@@ -47,7 +47,7 @@ export async function browserFixture(t, options) {
       return url.origin === origin ? route.continue() : route.abort();
     });
     await context.addInitScript(({ token, print }) => {
-      if (token) sessionStorage.setItem('cafe-staff-session-v5', token);
+      if (token && location.pathname !== '/customer.html') sessionStorage.setItem('cafe-staff-session-v5', token);
       if (print) {
         window.testPrintCount = 0;
         window.print = () => {

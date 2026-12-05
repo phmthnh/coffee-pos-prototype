@@ -3466,11 +3466,15 @@
     return state;
   }
 
+  const offerTiers = ['MEMBER', 'SILVER', 'GOLD', 'DIAMOND'];
+
   function activeOffers(cart, subtotal) {
     const today = localDateTime().slice(0, 10);
     const categories = new Set((cart.items || []).map(line => state.menuItems.find(item => item.id === line.itemId)?.iconType));
-    return publishedOffers(today).filter(offer => {
+    const member = cart.sharedMember || state.loyaltyMembers.find(entry => entry.id === cart.customerId);
+    return availableOffers(today).filter(offer => {
       if (subtotal < offer.minOrder) return false;
+      if (offer.minimumTier && offerTiers.indexOf(member?.tier) < offerTiers.indexOf(offer.minimumTier)) return false;
       if (offer.code === 'TCH15') return categories.has('tea') || categories.has('freeze');
       if (offer.code === 'COMBOSANG') return categories.has('coffee') && categories.has('bakery');
       if (offer.code === 'VIPDIAMOND') return false; // Legacy redemption requires a points debit.
@@ -3478,9 +3482,13 @@
     });
   }
 
-  function publishedOffers(today = localDateTime().slice(0, 10)) {
+  function availableOffers(today) {
     return state.vouchers.filter(offer => !offer.disabled && offer.code !== 'VIPDIAMOND' &&
       (!offer.startsOn || today >= offer.startsOn) && (!offer.endsOn || today <= offer.endsOn));
+  }
+
+  function publishedOffers(today = localDateTime().slice(0, 10)) {
+    return availableOffers(today).filter(offer => !offer.minimumTier);
   }
 
   function saveOffer(input, originalCode) {
@@ -3489,6 +3497,7 @@
     if (!/^[A-Z0-9_-]{2,24}$/.test(input.code) || !input.title.trim()
         || !['FIXED', 'PERCENT'].includes(input.type) || !Number.isSafeInteger(input.value) || input.value < 1
         || (input.type === 'PERCENT' && input.value > 100) || !Number.isSafeInteger(input.minOrder) || input.minOrder < 0
+        || (input.minimumTier && !offerTiers.includes(input.minimumTier))
         || !validDate(input.startsOn) || !validDate(input.endsOn)
         || (input.startsOn && input.endsOn && input.startsOn > input.endsOn)) {
       throw new Error('Kiểm tra mã, mức giảm, số tiền tối thiểu và thời gian áp dụng.');
@@ -3530,7 +3539,8 @@
       name: input.name.trim(), sku, iconType: input.iconType, category: recipe.iconType === input.iconType
         ? recipe.category : productGroups[input.iconType],
       prices: input.iconType === 'bakery' ? { S: input.prices.M, M: input.prices.M, L: input.prices.M } : input.prices,
-      photoUrl, bomBaseM: structuredClone(recipe.bomBaseM), semiFinishedBatchId: recipe.semiFinishedBatchId || null
+      photoUrl, description: input.description === undefined ? (target?.description || '') : String(input.description).trim().slice(0,500),
+      bomBaseM: structuredClone(recipe.bomBaseM), semiFinishedBatchId: recipe.semiFinishedBatchId || null
     };
     const before = target && { ...target };
     const saved = target ? Object.assign(target, patch)

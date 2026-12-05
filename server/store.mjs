@@ -1,6 +1,7 @@
 import { randomUUID, randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { memberColumns, publicMember } from './loyalty.mjs';
 
 const source = readFileSync(new URL('../db-seed.js', import.meta.url), 'utf8');
 const statement = (sql, ...args) => ({ sql, args });
@@ -20,6 +21,11 @@ const schema = [
     role TEXT NOT NULL CHECK(role IN ('CASHIER','BARISTA','MANAGER','ADMIN')), enabled INTEGER NOT NULL DEFAULT 1)`,
   `CREATE TABLE IF NOT EXISTS counter_screens (
     id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE REFERENCES staff_accounts(username))`,
+  `CREATE TABLE IF NOT EXISTS counter_item_requests (
+    id TEXT PRIMARY KEY, screen_id TEXT NOT NULL REFERENCES counter_screens(id),
+    item_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('PENDING','ADDED','DISMISSED')))`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS pending_counter_item ON counter_item_requests(screen_id, item_id) WHERE status='PENDING'`,
   `CREATE TABLE IF NOT EXISTS staff_sessions (token_hash TEXT PRIMARY KEY, username TEXT NOT NULL,
     expires_at INTEGER NOT NULL, FOREIGN KEY(username) REFERENCES staff_accounts(username))`,
   `CREATE TABLE IF NOT EXISTS login_throttle (bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
@@ -45,9 +51,6 @@ function validPassword(password, encoded) {
   const [salt, key] = encoded.split(':');
   return timingSafeEqual(scryptSync(password, salt, 64), Buffer.from(key, 'hex'));
 }
-
-const publicMember = member => ({ id: member.id, tier: member.tier,
-  discountPct: { GOLD: 5, DIAMOND: 10 }[member.tier] || 0 });
 
 function model(document) {
   const scope = {
@@ -112,7 +115,7 @@ const permissions = {
   updateRawMaterialMarketPrice: managers, createPurchaseOrderReceipt: managers, recordInventoryWasteOrStocktake: managers,
   reconcileStocktake: managers, updateIngredientProfile: managers, updateStaffPayroll: managers, incrementStaffBonus: managers,
   toggleMenuItemOutOfStock: managers, closeShiftZReport: staff,
-  saveStoreSettings: ['ADMIN'], updateTaxConfig: ['ADMIN'], recordCashDrawerRequest: staff
+  saveStoreSettings: ['ADMIN'], updateTaxConfig: ['ADMIN'], recordCashDrawerRequest: staff, dismissCustomerRequest: staff
 };
 
 function validateLine(model, input = {}, editing) {
@@ -145,6 +148,35 @@ export async function createStore(database, bootstrapKey) {
   await database.batch(schema.map(sql => statement(sql)));
   const run = (sql, ...values) => database.execute(statement(sql, ...values));
   const first = async (sql, ...values) => (await run(sql, ...values)).rows[0];
+  async function counterRequests(screen) {
+    if (!screen) return [];
+    return (await run(`SELECT id, item_id AS itemId FROM counter_item_requests
+      WHERE screen_id=? AND status='PENDING' AND expires_at>? ORDER BY created_at, id`, screen, Date.now())).rows;
+  }
+
+  async function submitCustomerRequest(screen, { id, itemId }) {
+    if (typeof id !== 'string' || !uuid.test(id) || typeof itemId !== 'string' || !/^[A-Za-z0-9_-]{3,64}$/.test(itemId)) {
+      throw error('Yêu cầu món không hợp lệ.');
+    }
+    const now = Date.now();
+    const available = `EXISTS (SELECT 1 FROM cafe_shop s, json_each(s.document,'$.menuItems') AS product
+      WHERE s.id=1 AND json_extract(product.value,'$.id')=?
+      AND COALESCE(json_extract(product.value,'$.archived'),0)=0 AND COALESCE(json_extract(product.value,'$.isOutOfStock'),0)=0)`;
+    const [, inserted] = await database.batch([
+      statement('DELETE FROM counter_item_requests WHERE expires_at<=?', now),
+      statement(`INSERT INTO counter_item_requests
+        SELECT ?,s.id,?,?,?,'PENDING' FROM counter_screens s JOIN staff_accounts a ON a.username=s.username
+        WHERE s.id=? AND a.enabled=1 AND a.role IN ('CASHIER','MANAGER','ADMIN') AND ${available}
+          AND (SELECT COUNT(*) FROM counter_item_requests r WHERE r.screen_id=s.id AND r.status='PENDING')<12
+        ON CONFLICT DO NOTHING`, id, itemId, now, now + 10 * 60_000, screen, itemId)
+    ], 'write');
+    if (Number(inserted.rowsAffected) !== 1) {
+      const existing = await first(`SELECT id FROM counter_item_requests WHERE screen_id=? AND item_id=?
+        AND (id=? OR status='PENDING') ORDER BY status='PENDING' DESC LIMIT 1`, screen, itemId, id);
+      if (!existing) throw error('Quầy chưa thể nhận món này. Kiểm tra thực đơn hoặc báo thu ngân.',409);
+    }
+    return counterRequests(screen);
+  }
   const snapshot = async () => {
     const saved = await first('SELECT revision,document FROM cafe_shop WHERE id=1');
     if (saved) {
@@ -187,6 +219,13 @@ export async function createStore(database, bootstrapKey) {
   async function view({ revision, shop }, actor) {
     const draft = (Object.hasOwn(shop.registers,actor.username) && shop.registers[actor.username]) || resetRegister(shop.activeCart);
     const state = project(shop, draft, actor);
+    if (state.activeCart.sharedMember?.id && staff.includes(actor.role)) {
+      const member = await first(`SELECT ${memberColumns} FROM vip_members m WHERE m.id=?`, state.activeCart.sharedMember.id);
+      if (member) {
+        const sharedMember = publicMember(member);
+        state.activeCart = { ...state.activeCart, sharedMember, customerTier:sharedMember.tier };
+      }
+    }
     if (actor.role === 'ADMIN') {
       const { rows } = await run('SELECT * FROM cafe_account_audit ORDER BY rowid DESC');
       state.auditLogs = [...rows, ...state.auditLogs].sort((a,b) => b.timestamp.localeCompare(a.timestamp));
@@ -240,6 +279,7 @@ export async function createStore(database, bootstrapKey) {
     const { name, args, operationId, draftVersion } = body;
     if (!Object.hasOwn(permissions, name) || !permissions[name].includes(actor.role)) throw error('Vai trò không có quyền thực hiện thao tác này.',403);
     if (!Array.isArray(args) || !uuid.test(operationId || '')) throw error('Yêu cầu thao tác không hợp lệ.');
+    const started = Date.now();
     for (let attempt = 0; attempt < 8; attempt++) {
       const { revision, shop } = await snapshot();
       const previous = await first('SELECT actor FROM cafe_operations WHERE id=?', operationId);
@@ -254,10 +294,19 @@ export async function createStore(database, bootstrapKey) {
       shop.heldOrders = register.held;
       const engine = await model(shop);
       const olderAudit = new Set(shop.auditLogs.map(entry => entry.id));
+      const requestId = name === 'addToCart' ? args[3] : name === 'dismissCustomerRequest' ? args[0] : undefined;
+      if (name === 'dismissCustomerRequest' || requestId !== undefined) {
+        if (typeof requestId !== 'string' || !uuid.test(requestId)) throw error('Mã yêu cầu món không hợp lệ.');
+        const request = await first(`SELECT r.item_id FROM counter_item_requests r JOIN counter_screens s ON s.id=r.screen_id
+          WHERE r.id=? AND s.username=? AND r.status='PENDING' AND r.expires_at>?`, requestId, actor.username, started);
+        if (!request || (name === 'addToCart' && request.item_id !== args[0])) throw error('Yêu cầu đã được xử lý hoặc đã hết hạn.',409);
+      }
       let result;
       if (name === 'addToCart') {
         if (args[2] && !channels.includes(args[2])) throw error('Kênh bán không hợp lệ.');
         result = engine.addToCart(args[0], validateLine(engine,args[1],false), args[2]);
+      } else if (name === 'dismissCustomerRequest') {
+        result = true;
       } else if (name === 'updateCartItem') {
         if (args[2] && !channels.includes(args[2])) throw error('Kênh bán không hợp lệ.');
         const patch = validateLine(engine,args[1],true);
@@ -279,10 +328,11 @@ export async function createStore(database, bootstrapKey) {
           patch.buzzerNumber=input.buzzerNumber||null;
         }
         if (Object.hasOwn(input,'customerId')) {
-          const member = input.customerId && await first('SELECT id,tier FROM vip_members WHERE id=?',input.customerId);
+          const member = input.customerId && await first(`SELECT ${memberColumns} FROM vip_members m WHERE m.id=?`,input.customerId);
           if (input.customerId && !member) throw error('Không tìm thấy khách thành viên.');
+          const sharedMember = member ? publicMember(member) : null;
           Object.assign(patch,{customerId:member?.id||null,customerName:member?'Khách thành viên':'Khách lẻ',
-            customerPhone:'',customerTier:member?.tier||'',sharedMember:member?publicMember(member):null});
+            customerPhone:'',customerTier:sharedMember?.tier||'',sharedMember});
         }
         result=engine.setCartMeta(patch);
       } else if (name === 'checkoutActiveCart' || name === 'splitCheckout') {
@@ -290,7 +340,7 @@ export async function createStore(database, bootstrapKey) {
         if (!paymentMethods.includes(opts.paymentMethod) || !Number.isSafeInteger(opts.expectedTotal)) throw error('Thiếu phương thức hoặc số tiền xác nhận.');
         const active = engine.getState().activeCart;
         if (active.sharedMember?.id) {
-          const member = await first('SELECT id,tier FROM vip_members WHERE id=?',active.sharedMember.id);
+          const member = await first(`SELECT ${memberColumns} FROM vip_members m WHERE m.id=?`,active.sharedMember.id);
           if (!member) throw error('Khách thành viên đã thay đổi. Mở lại đơn.');
           active.sharedMember=publicMember(member);
         }
@@ -365,10 +415,23 @@ export async function createStore(database, bootstrapKey) {
       shop.heldOrders = [];
       const created = new Date().toISOString();
       const writes = [
-        statement('UPDATE cafe_shop SET revision=revision+1,last_op=?,document=? WHERE id=1 AND revision=?',operationId,JSON.stringify(shop),revision),
+        statement(`UPDATE cafe_shop SET revision=revision+1,last_op=?,document=? WHERE id=1 AND revision=?
+          AND (? IS NULL OR EXISTS (SELECT 1 FROM counter_item_requests r JOIN counter_screens s ON s.id=r.screen_id
+            WHERE r.id=? AND s.username=? AND r.status='PENDING' AND r.expires_at>?))`,
+          operationId,JSON.stringify(shop),revision,requestId ?? null,requestId ?? null,actor.username,started),
         statement(`INSERT INTO cafe_operations SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM cafe_shop WHERE id=1 AND last_op=?)
           ON CONFLICT(id) DO NOTHING`, operationId,actor.username,created,operationId)
       ];
+      if (requestId !== undefined) {
+        writes.push(statement(`UPDATE counter_item_requests SET status=? WHERE id=?
+          AND EXISTS(SELECT 1 FROM cafe_shop WHERE id=1 AND last_op=?)`,
+          name === 'addToCart' ? 'ADDED' : 'DISMISSED', requestId, operationId));
+      }
+      if (name === 'checkoutActiveCart' || name === 'clearCart') {
+        writes.push(statement(`UPDATE counter_item_requests SET status='DISMISSED' WHERE status='PENDING' AND created_at<=?
+          AND screen_id=(SELECT id FROM counter_screens WHERE username=?)
+          AND EXISTS(SELECT 1 FROM cafe_shop WHERE id=1 AND last_op=?)`, started, actor.username, operationId));
+      }
       if (name === 'checkoutActiveCart' || name === 'splitCheckout') {
         writes.push(statement(`INSERT INTO cafe_order_ledger SELECT ?,?,?,?,?,?,?,? WHERE EXISTS
           (SELECT 1 FROM cafe_shop WHERE id=1 AND last_op=?) ON CONFLICT(id) DO NOTHING`,
@@ -411,7 +474,7 @@ export async function createStore(database, bootstrapKey) {
       const engine = await model(shop);
       return {status:200,data:{ brand: { storeName, branchName, tagline },
         menu: shop.menuItems.filter(item => !item.archived && !item.isOutOfStock)
-          .map(({ id, name, iconType, prices, photoUrl }) => ({ id, name, iconType, prices, photoUrl })),
+          .map(({ id, name, iconType, prices, photoUrl, description }) => ({ id, name, iconType, prices, photoUrl, description })),
         offers: engine.publishedOffers().map(({ code, title, type, value, minOrder, endsOn }) => ({ code, title, type, value, minOrder, endsOn })) }};
     }
     if (!actor) throw error('Cần đăng nhập bằng tài khoản nhân viên.',401);
@@ -472,9 +535,10 @@ export async function createStore(database, bootstrapKey) {
     throw error('Không tìm thấy thao tác.',404);
   }
 
-  function counterItems(items) {
+  function counterItems(items, menu) {
     return items.slice(0, 100).map(({ itemId, name, qty, size, sugar, ice, toppings, lineTotal }) =>
-      ({ itemId, name, qty, size, sugar, ice, toppings: (toppings || []).map(topping => topping.name || topping), lineTotal }));
+      ({ itemId, name, qty, size, sugar, ice, iconType:menu.find(item => item.id === itemId)?.iconType,
+        toppings: (toppings || []).map(topping => topping.name || topping), lineTotal }));
   }
 
   function bankDetails(shop) {
@@ -484,7 +548,11 @@ export async function createStore(database, bootstrapKey) {
 
   async function paymentDetails(shop, register, lineIds) {
     if (!register?.cart.items.length || shop.shiftInfo.status === 'CLOSED') return null;
-    const cart = register.cart;
+    let cart = register.cart;
+    if (cart.sharedMember?.id) {
+      const member = await first(`SELECT ${memberColumns} FROM vip_members m WHERE m.id=?`, cart.sharedMember.id);
+      if (member) cart = { ...cart, sharedMember:publicMember(member) };
+    }
     const selected = lineIds && new Set(lineIds);
     const items = selected ? cart.items.filter(item => selected.has(item.uid)) : cart.items;
     if (!items.length || selected && selected.size !== items.length) return null;
@@ -516,7 +584,7 @@ export async function createStore(database, bootstrapKey) {
           && currentBank.bank === payment.bank && currentBank.account === payment.account && currentBank.owner === payment.owner) {
         return {
           phase: 'PENDING', method: payment.method, reference: payment.reference, total: payment.total,
-          orderNumber: summary.cart.orderNumber, items: counterItems(summary.cart.items),
+          orderNumber: summary.cart.orderNumber, items: counterItems(summary.cart.items, shop.menuItems),
           pricing: summary.customerPricing, ...currentBank
         };
       }
@@ -526,13 +594,13 @@ export async function createStore(database, bootstrapKey) {
       if (order && !order.refund && ['PREPARING', 'READY'].includes(order.pickupStatus)) {
         const { orderNumber, total, paymentMethod, pickupStatus } = order;
         const pricing = order.customerPricing || (await model(shop)).customerOrderPricing(order);
-        return { phase: 'PAID', method: paymentMethod, orderNumber, total, pickupStatus, items: counterItems(order.items || []), pricing };
+        return { phase: 'PAID', method: paymentMethod, orderNumber, total, pickupStatus, items: counterItems(order.items || [], shop.menuItems), pricing };
       }
     }
     const summary = await paymentDetails(shop, register);
     return summary ? { phase: 'DRAFT', orderNumber: summary.cart.orderNumber, total: summary.grandTotalPayable,
-      items: counterItems(summary.cart.items), pricing: summary.customerPricing } : null;
+      items: counterItems(summary.cart.items, shop.menuItems), pricing: summary.customerPricing } : null;
   }
 
-  return { route, authenticate, prepareCounterPayment, counterDisplay };
+  return { route, authenticate, prepareCounterPayment, counterDisplay, counterRequests, submitCustomerRequest };
 }

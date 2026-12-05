@@ -204,7 +204,14 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   const { member } = await call('/members', { token: admin, body: { phone: '0900000036', name: 'Khách QA riêng', tier: 'GOLD' }, status: 201 });
   const { screen } = await call('/counter-screen', { token, body: {} });
   const { page: pos, errors: posErrors } = await visit('/', { token });
-  const { page: guest, errors: guestErrors } = await visit(`/?role=customer&view=guest&live=1&tab=counter&screen=${screen}`);
+  const opened = pos.waitForEvent('popup');
+  await pos.getByRole('button', { name:'Mở màn hình khách', exact:true }).click();
+  const popup = await opened;
+  await popup.waitForURL(`**/customer.html?screen=${screen}`);
+  await popup.locator('.customer-menu-item').first().waitFor();
+  assert.deepEqual(await popup.evaluate(() => [opener, sessionStorage.getItem('cafe-staff-session-v5')]), [null, null]);
+  await popup.close();
+  const { page: guest, errors: guestErrors } = await visit(`/customer.html?screen=${screen}`);
   const basket = guest.locator('#customerBasket');
   const total = basket.locator('#customerOrderTotal');
   const menu = guest.locator('#qrMobileMenuContainer');
@@ -212,20 +219,37 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   const line = '1 × Phin Sữa Đá Highlands';
   await menu.locator('.customer-menu-item').first().waitFor();
   await basket.getByText(idle).waitFor();
-  assert.equal(await guest.locator('#view-customer .customer-page').count(), 1);
-  assert.equal(await guest.locator('#view-customer [data-customer-tab]').count(), 0);
+  assert.equal(await guest.locator('.customer-page').count(), 1);
+  assert.equal(await guest.locator('#roleBtnStaff, #staffLogin, #itemEditor').count(), 0);
   assert.equal((await total.textContent()).trim(), '0đ');
   const menuBox = await menu.boundingBox();
   assert.ok((await basket.boundingBox()).x >= menuBox.x + menuBox.width - 1);
   assert.ok(await total.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 35));
-  await addItem(pos);
+  await menu.locator('[data-item=MN-01]').click();
+  const introduction = guest.locator('#customerProduct');
+  await introduction.getByRole('heading', { name:'Phin Sữa Đá Highlands' }).waitFor();
+  await introduction.locator('img').waitFor();
+  assert.match(await introduction.locator('#customerProductDescription').textContent(), /cà phê phin/i);
+  assert.equal((await state(token)).activeCart.items.length, 0);
+  await introduction.getByRole('button', { name:'Muốn thử món này' }).click();
+  await introduction.getByRole('button', { name:'Đã gửi đến thu ngân' }).waitFor();
+  await introduction.getByRole('button', { name:'Đóng' }).click();
+  const queue = pos.locator('#posCustomerRequests');
+  await queue.getByText('Phin Sữa Đá Highlands').waitFor();
+  assert.equal((await state(token)).activeCart.items.length, 0);
+  await queue.getByRole('button', { name:'Tùy chỉnh món' }).click();
+  await pos.locator('#itemEditor label:has(input[name=sugar][value="70"])').click();
+  await pos.locator('#itemEditor textarea[name=note]').fill('Đá để riêng');
+  await pos.locator('#itemEditorSubmit').click();
+  await queue.waitFor({ state:'hidden' });
   await basket.getByText(line).waitFor();
+  await basket.getByText(/70% đường/).waitFor();
   await op(token, 'setCartMeta', [{ customerId: member.id, voucherCode: 'QA7000' }]);
   const breakdown = basket.locator('#customerPriceBreakdown');
   await breakdown.getByText('Khuyến mãi · QA7000', { exact: true }).waitFor();
   assert.match(await breakdown.textContent(), /39\.000.*−7\.000.*−1\.950/s);
   assert.equal((await total.textContent()).trim(), '30.050đ');
-  const tea = menu.getByRole('button', { name: 'Trà', exact: true });
+  const tea = guest.locator('#customerCategories').getByRole('button', { name: 'Trà', exact: true });
   await tea.click();
   await menu.getByText('Trà Đào Cam Sả', { exact: false }).waitFor();
 
@@ -267,7 +291,7 @@ test('UI: màn hình khách cập nhật món, giảm giá, QR, thanh toán và 
   assert.deepEqual([...posErrors, ...guestErrors], []);
 });
 
-test('UI: menu và tổng tiền vừa màn hình điện thoại, khách đặt đơn mẫu', async t => {
+test('UI: menu giới thiệu vừa điện thoại và liên kết cũ chuyển sang màn hình khách riêng', async t => {
   const { visit } = await browserFixture(t);
   const { page: mobile } = await visit('/?role=customer&view=guest&live=1', { width: 420 });
   await mobile.locator('.customer-menu-item').first().waitFor();
@@ -275,12 +299,33 @@ test('UI: menu và tổng tiền vừa màn hình điện thoại, khách đặt
   await mobile.locator('#customerBasket').getByRole('heading', { name: 'Đơn của bạn' }).waitFor();
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   const { page: demo, errors } = await visit('/?role=customer', { width: 980 });
-  await demo.locator('#demoEntry').click();
+  await demo.waitForURL('**/customer.html');
   await demo.locator('button.customer-menu-item').first().click();
-  await demo.locator('#itemEditorSubmit').click();
-  await demo.locator('#qrReviewButton').click();
-  await demo.getByRole('button', { name: 'Gửi đơn thử nghiệm' }).click();
-  await demo.locator('#qrOrderStatus').getByText(/Đã gửi đơn/).waitFor();
+  assert.ok(await demo.getByRole('button', { name:'Muốn thử món này' }).isDisabled());
+  assert.equal(await demo.locator('#staffLogin, #itemEditor').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('UI: quản lý đăng ký hồ sơ mới, sau đó tra lịch sử theo hồ sơ', async t => {
+  const { account, add, call, op, pay, visit } = await browserFixture(t);
+  const manager = await account('MANAGER');
+  const cashier = await account('CASHIER');
+  const { page, errors } = await visit('/', { token:manager.token });
+  await page.locator('#roleBtnMembers').click();
+  await page.getByRole('button', { name:'Đăng ký khách hàng' }).click();
+  const form = page.locator('#memberForm');
+  await form.getByLabel('Họ và tên').fill('Khách Thành Viên QA');
+  await form.getByLabel('Số điện thoại').fill('0900000902');
+  await page.locator('[type=submit][form=memberForm]').click();
+  const row = page.locator('#memberDirectoryRows tr', { hasText:'Khách Thành Viên QA' });
+  await row.waitFor();
+  const { member } = await call('/members/find', { token:cashier.token, body:{ phone:'0900000902' } });
+  await add(cashier.token);
+  await op(cashier.token,'setCartMeta',[{ customerId:member.id }]);
+  const order = await pay(cashier.token);
+  await row.getByRole('button',{ name:'Lịch sử mua' }).click();
+  await page.locator('#dynamicModalBody').getByText(order.orderNumber,{ exact:false }).waitFor();
+  await page.locator('#dynamicModalBody').getByText(/1 đơn hợp lệ/).waitFor();
   assert.deepEqual(errors, []);
 });
 

@@ -6,7 +6,8 @@ Prototype bán hàng tại quầy, pha chế, nhận đồ bằng chip rung và 
 
 - Chạy ở máy phát triển với `python -m http.server 8765 --bind 127.0.0.1` rồi mở [bản cục bộ](http://127.0.0.1:8765/). Trang và WebAssembly được phục vụ qua HTTP.
 - **Bán hàng**. Chọn món và chip rung cho khách. Xem lại đơn trước khi xác nhận thu tiền. Nút **Quay lại sửa đơn** đóng bản xem trước và giữ nguyên giỏ.
-- **Khách hàng**. Màn hình quầy hiển thị chip, giờ dự kiến và trạng thái mời nhận đồ. Chế độ dữ liệu mẫu có luồng đặt món để thử. [Mở màn hình nhận đồ](https://phmthnh.github.io/coffee-pos-prototype/?role=customer&tab=counter&view=guest&live=1).
+- **Màn hình khách**. Mở bằng nút **Mở màn hình khách** hoặc **Sao chép link màn hình khách** sau khi đăng nhập ở quầy. Khách xem ảnh, giới thiệu và gửi món muốn thử. Thu ngân nhận yêu cầu, chọn tùy chỉnh và xác nhận thanh toán. Màn hình riêng của khách hiển thị đơn, ưu đãi và phương thức thanh toán. [Xem thực đơn](https://phmthnh.github.io/coffee-pos-prototype/customer.html).
+- **Khách hàng**. Quản lý và quản trị đăng ký hồ sơ, tìm bằng tên hoặc số điện thoại, xem lịch sử đơn và hạng. Thu ngân có thể đăng ký thành viên tại quầy và gắn hồ sơ vào đơn. Từ 5/10/20 đơn có phát sinh thanh toán và chưa hoàn tiền, hạng Bạc/Vàng/Kim cương giảm 2%/5%/10% cho đơn tiếp theo. Hạng khởi điểm có thể được quản lý đặt cho hồ sơ.
 - **Quản lý → Báo cáo**. Lọc giao dịch bán và hoàn tiền theo ngày ghi nhận và kênh hoặc tải CSV. Đơn bán lưu giá vốn và phí tại thời điểm ghi nhận. Mục P&L dự phóng dùng số liệu lịch sử mẫu và các tham số của prototype.
 - **Quản lý → Giá & định lượng / Kho nguyên liệu**. Sửa công thức cỡ M, kiểm kê và cân đối chênh lệch bằng bút toán có lý do. Khi xác nhận hoàn tiền cho đơn chưa pha, quản lý có thể chọn hoàn lại nguyên liệu.
 - **Quản lý → Giá & định lượng**. Nhập đơn giá VND theo đơn vị tồn kho, ngày và nguồn từ báo giá của nhà cung cấp. Báo giá mới nhất cập nhật giá tham chiếu. Nhập phiếu mua hàng để cập nhật giá WAC.
@@ -35,7 +36,7 @@ Turso giữ dữ liệu hoạt động dùng chung. SQLite WebAssembly đọc d�
 ## Vận hành tại quầy
 
 - **Bán hàng → Chip rung** hiển thị đơn đang pha và đã sẵn sàng, rồi trả chip về danh sách trống khi đã giao. **Pha chế** hiển thị thẻ đơn và thời gian chờ. **Vận chuyển** gom đơn GrabFood và ShopeeFood, cho phép ghi người nhận, địa chỉ, mã đối tác, tài xế và xác nhận bàn giao sau khi pha xong.
-- **Hiện VietQR** đưa số tiền và mã lên màn hình quầy. Thu ngân xác nhận sau khi đối chiếu tiền. **Thu tiền mặt** hiển thị số tiền và phương thức trên màn hình quầy. Mã QR mặc định là minh họa. Nếu nhập thông tin người nhận trong **Cài đặt chung**, ảnh VietQR được tạo bằng Quick Link.
+- **Hiện VietQR** đưa số tiền và mã lên màn hình khách đã ghép. Thu ngân xác nhận sau khi đối chiếu tiền. **Thu tiền mặt** hiển thị số tiền và phương thức trên màn hình khách. Phiên dùng dữ liệu thật cần có tài khoản người nhận được thiết lập trong **Cài đặt chung**.
 - **Quản lý → Thực đơn & ưu đãi** cho phép thêm món, dùng lại định lượng, sửa giá và ảnh, ẩn hoặc mở bán, và đặt lịch ưu đãi theo ngày. Trong phiên có đăng nhập, các chỉnh sửa này lưu dùng chung trên Turso. Ảnh minh họa mặc định được phục vụ cùng trang GitHub Pages.
 - **In phiếu** và **In tem** mở hộp thoại in của trình duyệt. Chọn máy in và giấy phù hợp tại quầy. Nút **Mở két** ghi yêu cầu vào nhật ký. Người có quyền thực hiện mở két bằng chìa khóa.
 - **Kết ca** tính cả số tiền nhập ở ô **Tiền mặt đếm ngoài bảng**. Kiểm tra số tiền thực đếm trước khi xác nhận chốt ca.

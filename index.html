@@ -4,9 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Quầy Cà Phê · POS &amp; Quản lý</title>
-  <link rel="stylesheet" href="styles.css?v=14" />
+  <script>
+    const params = new URLSearchParams(location.search);
+    if (params.get('role') === 'customer') {
+      const customer = new URL('customer.html', location.href);
+      if (params.has('screen')) customer.searchParams.set('screen', params.get('screen'));
+      document.documentElement.hidden = true;
+      location.replace(customer.href);
+    }
+  </script>
+  <link rel="stylesheet" href="styles.css?v=15" />
   <link rel="stylesheet" href="workspace.css?v=5" />
-  <link rel="stylesheet" href="operations.css?v=14" />
+  <link rel="stylesheet" href="operations.css?v=15" />
 </head>
 <body>
   <div class="app-shell">
@@ -31,9 +40,9 @@
       <!-- 4-Role Switcher -->
       <nav class="role-switcher" aria-label="Khu vực làm việc">
         <button type="button" class="role-tab-btn" data-role="staff" id="roleBtnStaff" onclick="window.switchRole && window.switchRole('staff')">
-          <span>Bán hàng</span>
+          <span>Bán hàng</span><span class="status-pill warning" id="posGuestRequestBadge" hidden></span>
         </button>
-        <button type="button" class="role-tab-btn" data-role="customer" id="roleBtnCustomer" onclick="window.switchRole && window.switchRole('customer')">
+        <button type="button" class="role-tab-btn" data-role="members" id="roleBtnMembers" onclick="window.switchRole('members')">
           <span>Khách hàng</span>
         </button>
         <button type="button" class="role-tab-btn" data-role="manager" id="roleBtnManager" onclick="window.switchRole && window.switchRole('manager')">
@@ -49,9 +58,10 @@
         <button type="button" class="util-btn" id="btnAccount" onclick="window.openStaffLogin()">Đăng nhập</button>
         <span class="connection-badge" id="connectionBadge" hidden></span>
         <button type="button" class="util-btn" onclick="window.openGeneralSettings()">Cài đặt</button>
-        <button type="button" class="util-btn" id="btnMultiWindowSync" onclick="window.openDualWindow && window.openDualWindow()" title="Mở cửa sổ phụ CFD / KDS đồng bộ Realtime qua BroadcastChannel">
-          <span>Mở màn hình quầy</span>
+        <button type="button" class="util-btn" id="btnMultiWindowSync" onclick="window.openDualWindow()">
+          <span>Mở màn hình khách</span>
         </button>
+        <button type="button" class="util-btn" id="copyGuestScreen" onclick="window.copyGuestScreen()">Sao chép link màn hình khách</button>
         <button type="button" class="util-btn" id="btnHotkeyGuide" onclick="window.openModal && window.openModal('hotkeyModal')" title="Bảng phím tắt F1-F12 & Thao tác chuột phải">
           <span>Phím tắt</span>
         </button>
@@ -114,6 +124,10 @@
                   <button type="button" class="util-btn" onclick="window.reprintLastReceipt()">In lại phiếu</button>
                 </div>
               </header>
+              <section id="posCustomerRequests" class="pos-customer-requests" aria-labelledby="posCustomerRequestHeading" hidden>
+                <header><h2 id="posCustomerRequestHeading">Khách muốn thử</h2><span id="posCustomerRequestCount" role="status"></span></header>
+                <div id="posCustomerRequestList"></div>
+              </section>
               <div class="pos-search-toolbar">
                 <div class="search-input-wrap">
                   <span class="pos-search-icon" aria-hidden="true"></span>
@@ -390,53 +404,32 @@
         </div>
       </section>
 
-      <!-- ==================================================================
-           ROLE 2: KHÁCH HÀNG (CFD DUAL SCREEN & QR TABLE SELF-ORDERING)
-           ================================================================== -->
-      <section class="role-view" id="view-customer" data-role-view="customer">
-        <div class="customer-page customer-menu-page" id="customerMenuPage">
-          <header class="customer-menu-header">
-            <div>
-              <p data-customer-branch></p><h1 data-customer-brand>Quầy Cà Phê</h1><p id="customerTagline"></p>
+      <section class="role-view" id="view-members" data-role-view="members">
+        <div class="erp-scroll-page">
+          <section class="erp-card">
+            <header class="erp-card-header">
+              <div><h1 class="erp-card-title">Khách hàng</h1><p>Quản lý hồ sơ, hạng thành viên và lịch sử mua tại quầy.</p></div>
+              <button type="button" class="btn-touch btn-primary" id="registerMember">Đăng ký khách hàng</button>
+            </header>
+            <form class="ops-filters catalog-controls" id="memberSearchForm">
+              <label>Tên hoặc số điện thoại<input id="memberSearch" type="search" maxlength="100" autocomplete="off"></label>
+            </form>
+            <p id="memberDirectoryStatus" class="member-directory-status" role="status"></p>
+            <div class="erp-table-wrap">
+              <table class="erp-table"><thead><tr><th>Khách hàng</th><th>Hạng và ưu đãi</th><th>Đơn hợp lệ</th><th>Điểm</th><th>Thực chi</th><th>Hồ sơ</th></tr></thead>
+              <tbody id="memberDirectoryRows"></tbody></table>
             </div>
-            <a class="customer-route customer-order-jump" href="#customerBasket">Xem đơn và tổng tiền</a>
-          </header>
-          <div class="customer-order-layout">
-            <section class="customer-catalog-pane" aria-label="Thực đơn">
-              <details id="customerOfferSection" class="customer-offers" hidden>
-                <summary>Ưu đãi tại quầy</summary>
-                <div id="customerOffers"></div>
-              </details>
-              <div class="customer-menu" id="qrMobileMenuContainer"></div>
-            </section>
-            <aside class="customer-basket" id="customerBasket" aria-labelledby="customerOrderHeading">
-              <header class="customer-order-header">
-                <h2 id="customerOrderHeading">Đơn của bạn</h2>
-                <p id="customerOrderState" role="status"></p>
-              </header>
-              <div class="customer-order-scroll" id="customerOrderScroll">
-                <div id="customerOrderItems"></div>
-                <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
-              </div>
-              <div id="qrOrderActions" hidden>
-                <button type="button" class="btn-touch btn-primary" id="qrReviewButton" onclick="window.openQrCartReviewModal()">Xem đơn (<span id="qrCartCount">0</span>)</button>
-                <p class="customer-order-status" id="qrOrderStatus" aria-live="polite"></p>
-                <details>
-                  <summary>Tích điểm thành viên</summary>
-                  <div class="customer-loyalty">
-                    <input type="tel" id="qrCustomerPhoneInput" placeholder="Số điện thoại" aria-label="Số điện thoại thành viên" />
-                    <button type="button" class="btn-touch btn-outline" onclick="window.lookupQrLoyaltyMember()">Tra cứu</button>
-                    <small id="qrLoyaltyStatusText" aria-live="polite"></small><button id="qrCreateMember" class="btn-touch btn-outline" type="button" onclick="window.createQrDemoMember()" hidden>Tạo hồ sơ mới</button>
-                  </div>
-                </details>
-                <button type="button" class="customer-invoice" onclick="window.openModal('vatInvoiceModal')">Yêu cầu hóa đơn</button>
-              </div>
-              <footer class="customer-price-footer">
-                <dl id="customerPriceBreakdown"></dl>
-                <div class="customer-total"><span>Tổng thanh toán</span><strong id="customerOrderTotal">0 đ</strong></div>
-              </footer>
-            </aside>
-          </div>
+            <div class="history-pager" id="memberPageNav" hidden>
+              <button type="button" class="util-btn" id="memberPrevious">Trang trước</button>
+              <output id="memberPage" aria-live="polite"></output>
+              <button type="button" class="util-btn" id="memberNext">Trang sau</button>
+            </div>
+          </section>
+          <details class="erp-card member-tier-policy">
+            <summary>Tiêu chí lên hạng</summary>
+            <p>Hạng được tính theo số đơn có phát sinh thanh toán và chưa hoàn tiền. Ưu đãi áp dụng từ đơn tiếp theo khi chọn hồ sơ tại quầy.</p>
+            <ul id="memberTierPolicy"></ul>
+          </details>
         </div>
       </section>
 
@@ -1063,33 +1056,6 @@
       </div>
     </div>
 
-    <!-- 6. Customer E-Invoice VAT Request Modal -->
-    <div class="modal-backdrop" id="vatInvoiceModal">
-      <div class="modal-dialog" style="max-width:520px;">
-        <div class="modal-header">
-          <h3 class="erp-card-title">Yêu cầu hóa đơn thử nghiệm</h3>
-          <button type="button" class="util-btn" onclick="window.closeModal && window.closeModal('vatInvoiceModal')">✕ Đóng</button>
-        </div>
-        <div class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
-          <div>
-            <label style="font-size:12px; font-weight:700;">Mã Số Thuế Doanh Nghiệp:</label>
-            <input type="text" id="vatTaxCodeInput" class="search-input mono" style="padding:0 12px; margin-top:4px;" placeholder="Mã số thuế" />
-          </div>
-          <div>
-            <label style="font-size:12px; font-weight:700;">Tên Công Ty / Đơn Vị:</label>
-            <input type="text" id="vatCompanyNameInput" class="search-input" style="padding:0 12px; margin-top:4px;" placeholder="Tên đơn vị" />
-          </div>
-          <div>
-            <label style="font-size:12px; font-weight:700;">Email Nhận Hóa Đơn Điện Tử:</label>
-            <input type="email" id="vatEmailInput" class="search-input" style="padding:0 12px; margin-top:4px;" placeholder="email@congty.vn" />
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn-touch btn-primary" onclick="window.submitVatInvoiceRequest && window.submitVatInvoiceRequest()">Lưu yêu cầu thử nghiệm</button>
-        </div>
-      </div>
-    </div>
-
     <!-- 7. Prototype Feedback Collector Modal -->
     <div class="modal-backdrop" id="feedbackModal">
       <div class="modal-dialog" style="max-width:540px;">
@@ -1153,11 +1119,12 @@
   <!-- Scripts: Database Seed & Core Calculation Engine + Full Interactive App -->
   <div id="posPrintDocument" aria-hidden="true"></div>
   <script src="vendor/sql-wasm.js"></script>
-  <script src="sql-engine.js?v=14"></script>
-  <script src="db-seed.js?v=14"></script>
+  <script src="sql-engine.js?v=15"></script>
+  <script src="db-seed.js?v=15"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="operations.js?v=14"></script>
-  <script src="cloud-store.js?v=14"></script>
-  <script src="app.js?v=14"></script>
+  <script src="counter-view.js?v=15"></script>
+  <script src="operations.js?v=15"></script>
+  <script src="cloud-store.js?v=15"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>

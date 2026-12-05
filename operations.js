@@ -7,17 +7,17 @@
   const deliveryChannels = { GRABFOOD: 'GrabFood', SHOPEEFOOD: 'ShopeeFood' };
   const deliveryStates = { PREPARING: 'Đang pha', READY: 'Chờ bàn giao', HANDED_OFF: 'Đã bàn giao', CANCELLED: 'Đã hủy', HISTORY: 'Đơn lịch sử' };
   const productGroups = { coffee: 'Cà phê', tea: 'Trà', freeze: 'Đá xay', bakery: 'Bánh' };
-  const vipTiers = { MEMBER: 'Thành viên · 0%', SILVER: 'Bạc · 0%', GOLD: 'Vàng · 5%', DIAMOND: 'Kim cương · 10%' };
+  const vipTiers = { MEMBER: 'Thành viên · 0%', SILVER: 'Bạc · 2%', GOLD: 'Vàng · 5%', DIAMOND: 'Kim cương · 10%' };
+  const tierNames = { MEMBER:'Thành viên', SILVER:'Bạc', GOLD:'Vàng', DIAMOND:'Kim cương' };
   const stored = (storage, name) => {
     try { return storage.getItem(name) || ''; } catch { return ''; }
   };
   const screenStorage = 'cafe-counter-screen';
-  const counterStorage = 'cafe-counter-payment';
 
-  window.createCafeOperations = function ({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers }) {
+  window.createCafeOperations = function ({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers, showItemEditor }) {
     const state = () => window.FnBDB.getState();
     const settings = () => ({ ...settingsDefaults, ...Object.fromEntries(Object.entries(
-      (window.CafeCloud?.guestLive() ? window.CafeCloud.publicCatalog()?.brand : state().storeSettings) || {}
+      state().storeSettings || {}
     ).filter(([, value]) => value != null)) });
     const select = (options, selected) => Object.entries(options).map(([value, label]) =>
       `<option value="${escapeHtml(value)}"${selected === value ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('');
@@ -26,26 +26,13 @@
     let pairedScreen;
     let pairing;
     let pendingPayment = null;
-    let localPaidOrder = null;
     let settingsBaseline = null;
-    const customerParams = new URLSearchParams(location.search);
-    const counterRequested = customerParams.get('role') === 'customer' && customerParams.get('tab') === 'counter';
-    const customerCanOrder = () => !counterRequested && !remoteScreen && !window.CafeCloud.guestLive() && !window.CafeCloud.isActive();
-    let remoteScreen;
-    let remoteDisplay = null;
-    let counterConnection = 'connecting';
     let displayUpdate = Promise.resolve();
-    const counterChannel = 'BroadcastChannel' in window ? new BroadcastChannel('cafe-counter-payment') : null;
-
-    function baseUrl(value) {
-      const url = new URL(value);
-      if (url.username || url.password || url.search || url.hash) throw new Error('Kiểm tra địa chỉ máy chủ.');
-      if (url.protocol !== 'https:' &&
-          !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && location.protocol === 'http:')) {
-        throw new Error('Máy chủ dùng chung cần HTTPS.');
-      }
-      return url.href.replace(/\/$/, '');
-    }
+    let requestsRefresh;
+    let memberPage = 0;
+    let memberRead = 0;
+    let memberSearchTimer;
+    const { drawPayment } = window.CafeCounterView;
 
     function activeCredentials() {
       return window.CafeCloud?.isActive()
@@ -56,8 +43,8 @@
 
     async function request(path, options = {}, credentials = activeCredentials()) {
       if (!credentials.endpoint) throw new Error('Kết nối máy chủ trong Cài đặt chung.');
-      const { method = 'GET', body } = options;
-      const response = await fetch(credentials.endpoint + '/api/shared?' + new URLSearchParams({ route: path }), {
+      const { method = 'GET', body, query } = options;
+      const response = await fetch(credentials.endpoint + '/api/shared?' + new URLSearchParams({ route:path, ...query }), {
         method, cache: 'no-store', signal: AbortSignal.timeout(6500),
         headers: { ...(credentials.key ? { Authorization: 'Bearer ' + credentials.key } : {}),
           ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -96,9 +83,6 @@
       const current = settings();
       $('storeNameDisplay').textContent = current.storeName;
       $('storeBranchDisplay').textContent = current.branchName;
-      document.querySelectorAll('[data-customer-brand]').forEach(node => { node.textContent = current.storeName; });
-      document.querySelectorAll('[data-customer-branch]').forEach(node => { node.textContent = current.branchName; });
-      $('customerTagline').textContent = current.tagline || 'Cà phê, trà và bánh tại quầy.';
     }
 
     function renderSettings() {
@@ -228,7 +212,7 @@
         <td><button class="util-btn" type="button" onclick="window.editCatalogItem('${escapeHtml(item.id)}')">Sửa</button>
         <button class="util-btn" type="button" onclick="window.archiveCatalogItem('${escapeHtml(item.id)}', ${!item.archived})">${item.archived ? 'Mở bán' : 'Ẩn món'}</button></td>
       </tr>`).join('') || '<tr><td colspan="5">Chưa có món phù hợp.</td></tr>';
-      $('offerRows').innerHTML = state().vouchers.map(offer => `<tr><td><strong>${escapeHtml(offer.code)}</strong><small>${escapeHtml(offer.title)}</small></td>
+      $('offerRows').innerHTML = state().vouchers.map(offer => `<tr><td><strong>${escapeHtml(offer.code)}</strong><small>${escapeHtml(offer.title)}${offer.minimumTier ? ' · Từ hạng ' + tierNames[offer.minimumTier] : ''}</small></td>
         <td>${offer.type === 'FIXED' ? formatVND(offer.value) : offer.value + '%'}</td><td>${formatVND(offer.minOrder)}</td>
         <td>${offer.disabled ? 'Đã tắt' : escapeHtml(offer.startsOn || 'Không giới hạn') + ' → ' + escapeHtml(offer.endsOn || 'Không giới hạn')}</td>
         <td><button type="button" class="util-btn" onclick="window.editOffer('${escapeHtml(offer.code)}')">Sửa</button></td></tr>`).join('');
@@ -245,6 +229,7 @@
         `<label>Định lượng từ món mẫu<select name="templateId" ${item ? '' : 'required'}>${select(templates, '')}</select></label>` +
         ['S','M','L'].map(size => field('price' + size, 'Giá ' + size + ' (VND)', item?.prices[size], 'type="number" min="1" step="1" required')).join('') +
         field('photoUrl', 'Ảnh món (HTTPS)', item?.photoUrl || '', 'type="url" maxlength="500"') +
+        '<label class="form-note">Giới thiệu trên màn hình khách<textarea name="description" maxlength="500" rows="3">' + escapeHtml(item?.description || '') + '</textarea></label>' +
         '<p class="form-note">Giá cỡ M áp dụng cho món bánh. Món mới cần chọn định lượng để tính giá vốn và trừ kho.</p>',
         async data => {
           window.FnBDB.saveCatalogItem({
@@ -280,6 +265,7 @@
         `<label>Loại giảm<select name="type">${select({ FIXED: 'Số tiền (VND)', PERCENT: 'Phần trăm (%)' }, offer?.type)}</select></label>` +
         field('value', 'Mức giảm', offer?.value, 'type="number" min="1" step="1" required') +
         field('minOrder', 'Đơn tối thiểu (VND)', offer?.minOrder ?? 0, 'type="number" min="0" step="1" required') +
+        `<label>Hạng thành viên tối thiểu<select name="minimumTier">${select({ '': 'Mọi khách', ...tierNames }, offer?.minimumTier || '')}</select></label>` +
         field('startsOn', 'Từ ngày', offer?.startsOn, 'type="date"') +
         field('endsOn', 'Đến hết ngày', offer?.endsOn, 'type="date"') +
         `<label class="ops-check"><input type="checkbox" name="disabled"${offer?.disabled ? ' checked' : ''} /> Tạm tắt chương trình</label>`,
@@ -345,19 +331,85 @@
       if ($('editVip')) $('editVip').onclick = () => editMember(member, member.phone, true);
     }
 
-    function editMember(member, phone, shared) {
-      formModal(member ? 'Sửa hồ sơ VIP' : 'Tạo hồ sơ VIP', 'memberForm',
+    function editMember(member, phone, shared, onSaved) {
+      formModal(member ? 'Sửa hồ sơ thành viên' : 'Đăng ký khách hàng', 'memberForm',
         field('name', 'Họ và tên', member?.name, 'required maxlength="100"') +
         field('phone', 'Số điện thoại', phone, 'type="tel" maxlength="20" required') +
-        `<label>Hạng<select name="tier">${select(shared && window.CafeCloud.actor()?.role === 'CASHIER' ? { MEMBER: vipTiers.MEMBER } : vipTiers, member?.tier || 'MEMBER')}</select></label>`,
+        `<label>Hạng khởi điểm<select name="tier">${select(shared && window.CafeCloud.actor()?.role === 'CASHIER' ? { MEMBER: vipTiers.MEMBER } : vipTiers, member?.floorTier || member?.tier || 'MEMBER')}</select></label>`,
         async data => {
           const result = shared ? await request(member ? '/members/' + member.id : '/members', {
             method: member ? 'PATCH' : 'POST', body: data
           }) : { member: window.FnBDB.upsertDemoMember(data, member?.id) };
+          if (onSaved) return onSaved(result.member);
           openMembers();
           $('vipLookupForm').elements.phone.value = result.member.phone;
           showMember(result.member, shared);
         });
+    }
+
+    async function renderCustomers() {
+      if (!$('view-members').classList.contains('active')) return;
+      const status = $('memberDirectoryStatus');
+      const register = $('registerMember');
+      const rows = $('memberDirectoryRows');
+      const canManage = connected() && ['MANAGER','ADMIN'].includes(window.CafeCloud.actor()?.role);
+      register.disabled = !canManage;
+      if (!canManage) {
+        rows.replaceChildren();
+        status.textContent = 'Đăng nhập quản lý hoặc quản trị để xem hồ sơ cửa hàng.';
+        $('memberPageNav').hidden = true;
+        return;
+      }
+      const sequence = ++memberRead;
+      try {
+        const data = await request('/members', { query:{ q:$('memberSearch').value, page:memberPage } });
+        if (sequence !== memberRead || !$('view-members').classList.contains('active')) return;
+        status.textContent = data.members.length ? '' : 'Chưa tìm thấy khách hàng.';
+        $('memberPageNav').hidden = !memberPage && !data.hasNext;
+        $('memberPage').textContent = 'Trang ' + (memberPage + 1);
+        $('memberPrevious').disabled = memberPage === 0;
+        $('memberNext').disabled = !data.hasNext;
+        $('memberTierPolicy').innerHTML = data.tiers.map(tier => `<li><strong>${tierNames[tier.id]}</strong>
+          · từ ${tier.minimumOrders} đơn · giảm ${tier.discountPct}%</li>`).join('');
+        rows.innerHTML = data.members.map(member => `<tr><td><strong>${escapeHtml(member.name)}</strong><br><small>${escapeHtml(member.phone)}</small></td>
+          <td>${tierNames[member.tier]} · giảm ${member.discountPct}%</td><td>${member.paidOrders}</td><td>${member.points}</td>
+          <td>${formatVND(member.totalSpent)}</td><td class="member-row-actions">
+            <button type="button" class="util-btn" data-history="${escapeHtml(member.id)}">Lịch sử mua</button>
+            <button type="button" class="util-btn" data-edit-member="${escapeHtml(member.id)}">Sửa hồ sơ</button></td></tr>`).join('');
+        rows.querySelectorAll('[data-history]').forEach(button => { button.onclick = () => showCustomerHistory(button.dataset.history); });
+        rows.querySelectorAll('[data-edit-member]').forEach(button => {
+          button.onclick = () => {
+            const member = data.members.find(entry => entry.id === button.dataset.editMember);
+            editMember(member, member.phone, true, () => {
+              window.closeModal('dynamicActionModal');
+              renderCustomers();
+            });
+          };
+        });
+      } catch (error) {
+        if (sequence === memberRead) status.textContent = error.message;
+      }
+    }
+
+    async function showCustomerHistory(id, page = 0) {
+      try {
+        const { member, orders, hasNext } = await request('/members/' + id + '/orders', { query:{ page } });
+        const purchaseStatus = { PAID:'Đã thanh toán', REFUND_PENDING:'Chờ hoàn tiền', REFUNDED:'Đã hoàn tiền' };
+        const progress = member.nextTier ? `Còn ${member.ordersToNextTier} đơn để lên hạng ${tierNames[member.nextTier]}.` : 'Đã đạt hạng cao nhất.';
+        openDynamicModal('Lịch sử mua · ' + member.name,
+          `<div class="vip-card"><strong>${escapeHtml(member.phone)}</strong>
+            <span>${tierNames[member.tier]} · Giảm ${member.discountPct}% · ${member.paidOrders} đơn hợp lệ · ${member.points} điểm</span>
+            <span>Thực chi ${formatVND(member.totalSpent)} · ${progress}</span></div>
+          <div class="member-order-list">${orders.map(order => `<article class="refund-order">
+            <div><strong>${escapeHtml(order.orderNumber)} · ${escapeHtml(order.timestamp)}</strong>
+            <small>${purchaseStatus[order.status]}</small>
+            <ul>${order.items.map(item => `<li>${item.qty} × ${escapeHtml(item.name)} · ${formatVND(item.lineTotal)}</li>`).join('')}</ul></div>
+            <strong>${formatVND(order.total)}</strong></article>`).join('') || '<p>Hồ sơ chưa có đơn đã thanh toán.</p>'}</div>`,
+          (page ? '<button type="button" class="util-btn" id="memberOrderPrevious">Trang trước</button>' : '') +
+          (hasNext ? '<button type="button" class="util-btn" id="memberOrderNext">Trang sau</button>' : '') + closeButton);
+        if (page) $('memberOrderPrevious').onclick = () => showCustomerHistory(id, page - 1);
+        if (hasNext) $('memberOrderNext').onclick = () => showCustomerHistory(id, page + 1);
+      } catch (error) { showToast('Chưa tải được lịch sử mua', error.message, 'warning'); }
     }
 
     function openMembers() {
@@ -386,9 +438,6 @@
       if ($('detachVip')) $('detachVip').onclick = () => attachMember(null, false);
     }
 
-    const orderItems = items => items.map(({ itemId, name, qty, size, sugar, ice, toppings, lineTotal }) =>
-      ({ itemId, name, qty, size, sugar, ice, toppings: (toppings || []).map(topping => topping.name || topping), lineTotal }));
-
     function paymentSnapshot(method, summary) {
       const config = settings();
       const { cart, grandTotalPayable: total } = summary;
@@ -396,7 +445,7 @@
         method, phase: 'PENDING', total, orderNumber: cart.orderNumber, draftId: cart.orderId,
         reference: 'QC ' + (cart.orderNumber || '').replace(/[^A-Za-z0-9]/g, '') + ' ' + window.crypto.randomUUID().slice(0, 6).toUpperCase(),
         bank: config.bankBin, account: config.bankAccount, owner: config.bankOwner, bankName: config.bankName,
-        lineIds: cart.items.map(item => item.uid), items: orderItems(cart.items), pricing: summary.customerPricing,
+        lineIds: cart.items.map(item => item.uid),
         expiresAt: Date.now() + 300000
       };
     }
@@ -413,165 +462,65 @@
     }
 
     function publishPayment(display, reference = display?.reference) {
-      if (connected()) {
-        const credentials = activeCredentials();
-        displayUpdate = displayUpdate.catch(() => {}).then(async () => {
-          const screen = await ensureScreen();
-          if (display) await window.FnBSQL.flush();
-          const featured = display && { method: display.method, phase: display.phase, total: display.total,
-            reference: display.reference, lineIds: display.lineIds };
-          await request('/display/' + screen, { method: 'PUT', body: { display: featured, reference } }, credentials);
-        });
-        displayUpdate.catch(error => showToast('Màn hình quầy chưa nhận thông tin thanh toán', error.message, 'warning'));
-      } else {
-        try {
-          const current = JSON.parse(stored(localStorage, counterStorage) || 'null');
-          if (display) localStorage.setItem(counterStorage, JSON.stringify(display));
-          else if (current?.reference === reference) localStorage.removeItem(counterStorage);
-        } catch {}
-        counterChannel?.postMessage('display');
-      }
-      renderCounter();
+      if (!connected()) return;
+      displayUpdate = displayUpdate.catch(() => {}).then(async () => {
+        const screen = await ensureScreen();
+        if (display) await window.FnBSQL.flush();
+        const featured = display && { method:display.method, phase:display.phase, total:display.total,
+          reference:display.reference, lineIds:display.lineIds };
+        await request('/display/' + screen, { method:'PUT', body:{ display:featured, reference } });
+      });
+      displayUpdate.catch(error => showToast('Màn hình khách chưa nhận thông tin thanh toán', error.message, 'warning'));
     }
 
     async function counterUrl() {
-      const url = new URL(location.pathname, location.href);
-      url.search = '?role=customer&tab=counter&view=guest';
-      if (connected()) {
-        url.searchParams.set('live','1');
-        url.searchParams.set('screen', await ensureScreen());
-      }
+      const url = new URL('customer.html', location.href);
+      if (connected()) url.searchParams.set('screen', await ensureScreen());
       return url.href;
     }
 
-    function vietnamTransferPayload(display) {
-      const tag = (id, value) => id + String(value.length).padStart(2, '0') + value;
-      const account = tag('00', display.bank) + tag('01', display.account);
-      const merchant = tag('00', 'A000000727') + tag('01', account) + tag('02', 'QRIBFTTA');
-      const payload = tag('00', '01') + tag('01', '12') + tag('38', merchant) + tag('53', '704') +
-        tag('54', String(display.total)) + tag('58', 'VN') + tag('62', tag('08', display.reference)) + '6304';
-      let checksum = 0xffff;
-      for (const character of payload) {
-        checksum ^= character.charCodeAt(0) << 8;
-        for (let bit = 0; bit < 8; bit++) checksum = ((checksum << 1) ^ ((checksum & 0x8000) ? 0x1021 : 0)) & 0xffff;
-      }
-      return payload + checksum.toString(16).toUpperCase().padStart(4, '0');
-    }
-
-    function drawQr(canvas, payload) {
-      if (typeof window.qrcode !== 'function') return;
-      const code = window.qrcode(0, 'M');
-      code.addData(payload);
-      code.make();
-      const size = (code.getModuleCount() + 8) * 5;
-      canvas.width = canvas.height = size;
-      const brush = canvas.getContext('2d');
-      brush.fillStyle = '#ffffff';
-      brush.fillRect(0, 0, size, size);
-      brush.fillStyle = '#162b22';
-      for (let row = 0; row < code.getModuleCount(); row++) {
-        for (let col = 0; col < code.getModuleCount(); col++) {
-          if (code.isDark(row, col)) brush.fillRect((col + 4) * 5, (row + 4) * 5, 5, 5);
+    function refreshCustomerRequests() {
+      if (!connected() || !window.CafeCloud.tabAllowed('pos') || document.hidden) return;
+      requestsRefresh ||= request('/counter-requests').then(({ requests }) => {
+        const panel = $('posCustomerRequests');
+        const rows = requests.map(row => ({
+          ...row, name:state().menuItems.find(item => item.id === row.itemId)?.name || 'Món không còn trong thực đơn'
+        }));
+        const marker = JSON.stringify(rows);
+        if (panel.dataset.marker === marker) return;
+        panel.dataset.marker = marker;
+        panel.hidden = !rows.length;
+        $('posGuestRequestBadge').hidden = !rows.length;
+        $('posGuestRequestBadge').textContent = String(rows.length);
+        $('posCustomerRequestCount').textContent = rows.length ? rows.length + ' yêu cầu' : '';
+        const list = $('posCustomerRequestList');
+        list.innerHTML = rows.map(row => `<div class="pos-customer-request">
+          <span>${escapeHtml(row.name)}</span>
+          <div class="erp-card-actions">
+            <button type="button" class="btn-touch btn-primary" data-accept="${escapeHtml(row.id)}">Tùy chỉnh món</button>
+            <button type="button" class="btn-touch btn-outline" data-dismiss="${escapeHtml(row.id)}">Bỏ qua</button>
+          </div></div>`).join('');
+        for (const element of list.querySelectorAll('[data-accept]')) {
+          element.onclick = () => {
+            const row = rows.find(entry => entry.id === element.dataset.accept);
+            if (!$('itemEditor').open && !$('dynamicActionModal').classList.contains('open')) {
+              showItemEditor(row.itemId, { requestId:row.id });
+            }
+          };
         }
-      }
-    }
-
-    function drawPayment(container, display, showAmount = true) {
-      const qr = display.method === 'VIETQR' && display.phase === 'PENDING';
-      const bank = qr && /^\d{6}$/.test(display.bank || '') && /^\d{4,19}$/.test(display.account || '') && display.owner;
-      const phase = display.phase === 'PAID' ? 'Đã ghi nhận' : display.method === 'CASH' ? 'Chờ thu tiền mặt' : bank ? 'Chờ chuyển khoản' : 'Mã minh họa · Không chuyển tiền';
-      container.innerHTML = `<div class="payment-amount"><span>${display.method === 'CASH' ? 'Tiền mặt' : 'VietQR'} · ${escapeHtml(display.orderNumber)}</span>
-        ${showAmount ? '<strong>' + formatVND(display.total) + '</strong>' : ''}<span>${phase}</span></div>`;
-      if (!qr) return;
-      const canvas = document.createElement('canvas');
-      canvas.setAttribute('role', 'img');
-      canvas.setAttribute('aria-label', bank ? 'Mã VietQR chuyển khoản' : 'Mã QR minh họa');
-      container.append(canvas);
-      drawQr(canvas, bank ? vietnamTransferPayload(display) : 'CAFE DEMO ' + display.reference + ' ' + display.total + ' VND');
-      if (bank) container.insertAdjacentHTML('beforeend', `<dl class="bank-details">
-        <div><dt>Ngân hàng</dt><dd>${escapeHtml(display.bankName || (display.bank === '970418' ? 'BIDV' : display.bank))}</dd></div>
-        <div><dt>Người nhận</dt><dd>${escapeHtml(display.owner)}</dd></div>
-        <div><dt>Số tài khoản</dt><dd>${escapeHtml(display.account)}</dd></div>
-        <div><dt>Nội dung chuyển khoản</dt><dd>${escapeHtml(display.reference)}</dd></div></dl>`);
-    }
-
-    function localCounterDisplay() {
-      const summary = window.FnBDB.getActiveCartSummary();
-      let payment = pendingPayment;
-      let paid = localPaidOrder;
-      if (!connected()) {
-        try {
-          payment ||= JSON.parse(stored(localStorage, counterStorage) || 'null');
-          paid ||= payment?.phase === 'PAID' ? payment : null;
-        } catch {}
-      }
-      const { cart, grandTotalPayable: total } = summary;
-      if (payment?.phase === 'PENDING' && payment.expiresAt > Date.now() && payment.draftId === cart.orderId) {
-        const lines = cart.items.filter(item => payment.lineIds.includes(item.uid));
-        const current = lines.length === cart.items.length ? summary : window.FnBDB.computeCartSummary({ ...cart, items: lines,
-          voucherCode: '', manualDiscount: 0 });
-        if (current.grandTotalPayable === payment.total && lines.length === payment.lineIds.length
-            && JSON.stringify(orderItems(lines)) === JSON.stringify(payment.items)) return payment;
-      }
-      if (cart.items.length) return { phase: 'DRAFT', orderNumber: cart.orderNumber, total,
-        items: orderItems(cart.items), pricing: summary.customerPricing };
-      const order = paid?.draftId === cart.orderId && state().completedOrders.find(entry => entry.id === paid.orderId);
-      if (!order || order.refund || !['PREPARING', 'READY'].includes(order.pickupStatus)) return null;
-      const { orderNumber, paymentMethod: method, pickupStatus } = order;
-      return { phase: 'PAID', orderNumber, method, total: order.total, pickupStatus,
-        items: orderItems(order.items || []), pricing: window.FnBDB.customerOrderPricing(order) };
-    }
-
-    function renderCustomerOrder(display, message = '') {
-      const panel = $('customerBasket');
-      const marker = JSON.stringify([display, message]);
-      if (panel.dataset.displayMarker === marker) return;
-      panel.dataset.displayMarker = marker;
-
-      const stateLabel = display?.phase === 'PAID' && display.pickupStatus === 'READY' ? 'Sẵn sàng nhận đồ'
-        : { DRAFT: 'Đang chọn món', PENDING: 'Chờ thanh toán', PAID: 'Đã thanh toán' }[display?.phase];
-      $('customerOrderState').textContent = display ? [stateLabel, display.orderNumber].filter(Boolean).join(' · ') : message;
-      const list = $('customerOrderItems');
-      list.innerHTML = (display?.items || []).map(item => {
-        const options = itemModifiers(item);
-        return `<div class="basket-line"><div><strong>${Number(item.qty)} × ${escapeHtml(item.name)}</strong>
-          ${options ? '<small>' + escapeHtml(options) + '</small>' : ''}</div><strong>${formatVND(item.lineTotal)}</strong></div>`;
-      }).join('');
-      const payment = $('cfdPaymentCard');
-      payment.hidden = !['PENDING', 'PAID'].includes(display?.phase);
-      if (payment.hidden) payment.replaceChildren();
-      else drawPayment(payment, display, false);
-
-      const { subtotal = display?.total || 0, promotionDiscount = 0, promoCode, memberDiscount = 0,
-        otherDiscount = 0, taxAmount = 0, taxIncluded, total = display?.total || 0 } = display?.pricing || {};
-      const rows = [
-        ['Tạm tính', subtotal, false],
-        ['Khuyến mãi' + (promoCode ? ' · ' + promoCode : ''), promotionDiscount, true]
-      ];
-      if (memberDiscount) rows.push(['Chiết khấu thành viên', memberDiscount, true]);
-      if (!memberDiscount || otherDiscount) rows.push([memberDiscount ? 'Chiết khấu khác' : 'Chiết khấu', otherDiscount, true]);
-      if (taxAmount) rows.push([taxIncluded ? 'Thuế đã gồm trong giá' : 'Thuế', taxAmount, false]);
-      $('customerPriceBreakdown').innerHTML = rows.map(([label, amount, discount]) => `<div>
-        <dt>${escapeHtml(label)}</dt><dd class="${discount && amount ? 'customer-savings' : ''}">${discount && amount ? '−' : ''}${formatVND(amount)}</dd></div>`).join('');
-      $('customerOrderTotal').textContent = formatVND(total);
-    }
-
-    function renderSelfOrder(summary) {
-      const display = summary.totalQty ? { phase: 'DRAFT', total: summary.grandTotalPayable,
-        items: summary.cart.items, pricing: summary.customerPricing } : null;
-      renderCustomerOrder(display, 'Chọn món từ thực đơn.');
-    }
-
-    function renderCounter() {
-      if (!$('view-customer').classList.contains('active') || customerCanOrder()) return;
-      const live = window.CafeCloud.guestLive();
-      const display = remoteScreen ? remoteDisplay : live ? null : localCounterDisplay();
-      const message = live && !remoteScreen ? 'Đơn đang chọn hiển thị trên màn hình ghép với quầy.'
-        : counterConnection === 'offline' ? 'Mất kết nối với quầy. Đang thử lại…'
-        : counterConnection === 'unpaired' ? 'Mở lại màn hình từ nút Mở màn hình quầy trên máy bán hàng.'
-        : counterConnection === 'connecting' && remoteScreen ? 'Đang kết nối với quầy…'
-        : 'Đơn sẽ hiển thị khi thu ngân chọn món.';
-      renderCustomerOrder(display, message);
+        for (const element of list.querySelectorAll('[data-dismiss]')) {
+          element.onclick = async () => {
+            element.disabled = true;
+            try { await window.CafeCloud.dismissCustomerRequest(element.dataset.dismiss); }
+            catch (error) { showToast('Chưa xử lý được yêu cầu', error.message, 'warning'); }
+            finally {
+              await refreshCustomerRequests();
+              element.disabled = false;
+            }
+          };
+        }
+      }).catch(() => { /* Keep the last known queue and try again. */ }).finally(() => { requestsRefresh = null; });
+      return requestsRefresh;
     }
 
     function showPayment(summary, method, onConfirm, currentSummary = () => window.FnBDB.getActiveCartSummary()) {
@@ -595,9 +544,10 @@
       $('copyCounterLink').onclick = async () => {
         try {
           await navigator.clipboard.writeText(await counterUrl());
-          showToast('Đã sao chép', connected() ? 'Mở link trên thiết bị hiển thị tại quầy.' : 'Link hoạt động trong cùng hồ sơ trình duyệt.', 'info');
-        } catch { showToast('Chưa sao chép được', 'Mở màn hình quầy từ thanh công cụ.', 'warning'); }
+          showToast('Đã sao chép', connected() ? 'Mở link trên thiết bị hiển thị tại quầy.' : 'Đăng nhập ở máy bán hàng để ghép màn hình khách.', 'info');
+        } catch { showToast('Chưa sao chép được', 'Mở màn hình khách từ thanh công cụ.', 'warning'); }
       };
+      $('copyCounterLink').hidden = !connected();
       $('confirmQrPayment').onclick = async event => {
         const button = event.currentTarget;
         const current = currentSummary();
@@ -611,13 +561,7 @@
         $('cancelQrPayment').disabled = true;
         try {
           const completed = await onConfirm(display.buzzerNumber, display.reference);
-          if (completed) {
-            window.closeModal('dynamicActionModal');
-            if (!connected()) {
-              localPaidOrder = { phase: 'PAID', orderId: completed.id, draftId: state().activeCart.orderId, reference: display.reference };
-              publishPayment(localPaidOrder);
-            }
-          }
+          if (completed) window.closeModal('dynamicActionModal');
         } finally {
           button.disabled = false;
           if ($('cancelQrPayment')) $('cancelQrPayment').disabled = false;
@@ -723,30 +667,31 @@
       setSettingsEvents();
       ['deliveryChannel', 'deliveryStatus', 'deliverySearch'].forEach(id => $(id).addEventListener('input', renderDelivery));
       ['catalogSearch', 'catalogStatus'].forEach(id => $(id).addEventListener('input', renderCatalog));
-      if (counterChannel) counterChannel.onmessage = renderCounter;
-      window.addEventListener('storage', event => { if (event.key === counterStorage) renderCounter(); });
-      if (customerParams.get('role') === 'customer' && /^[A-Za-z0-9_-]{20,80}$/.test(customerParams.get('screen') || '')) {
-        try { remoteScreen = { id: customerParams.get('screen'), endpoint: baseUrl(window.CafeCloud.endpoint) }; } catch {}
-      }
-      async function pollCounter() {
-        if (remoteScreen && $('view-customer').classList.contains('active')) {
-          try {
-            const reply = await request('/display/' + remoteScreen.id, {}, { endpoint: remoteScreen.endpoint, key: '' });
-            remoteDisplay = reply.display;
-            counterConnection = reply.paired ? 'online' : 'unpaired';
-          } catch {
-            remoteDisplay = null;
-            counterConnection = 'offline';
-          }
-        }
-        renderCounter();
-        setTimeout(pollCounter, 1500);
-      }
-      pollCounter();
+      setInterval(refreshCustomerRequests, 850);
+      $('registerMember').onclick = () => editMember(null, '', true, member => {
+        window.closeModal('dynamicActionModal');
+        memberPage = 0;
+        $('memberSearch').value = member.phone;
+        renderCustomers();
+      });
+      $('memberSearchForm').onsubmit = event => {
+        event.preventDefault();
+        clearTimeout(memberSearchTimer);
+        memberPage = 0;
+        renderCustomers();
+      };
+      $('memberSearch').oninput = () => {
+        memberRead++;
+        clearTimeout(memberSearchTimer);
+        memberPage = 0;
+        memberSearchTimer = setTimeout(renderCustomers, 220);
+      };
+      $('memberPrevious').onclick = () => { memberPage = Math.max(0, memberPage - 1); renderCustomers(); };
+      $('memberNext').onclick = () => { memberPage++; renderCustomers(); };
 
     }
 
     return { bind, settings, applyStoreSettings, renderSettings, renderDelivery, renderCatalog, renderPickup, openMembers, openOffers,
-      showPayment, clearPendingPayment, counterUrl, renderCounter, renderSelfOrder, customerCanOrder };
+      showPayment, clearPendingPayment, counterUrl, refreshCustomerRequests, renderCustomers };
   };
 })(window);

@@ -16,12 +16,12 @@
   const cashDenominations = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000];
   const modalControls = 'button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href]';
   const uiState = {
-    activeRole: 'staff',          // 'staff' | 'customer' | 'manager' | 'admin'
+    activeRole: 'staff',
     activeStaffTab: 'pos',        // 'pos' | 'tables' | 'kds' | 'zreport'
     activeManagerTab: 'dashboard',// 'dashboard' | 'market-bom' | 'inventory' | 'payroll' | 'pnl'
     activeAdminTab: 'rbac',       // 'rbac' | 'sync' | 'audit' | 'taxconfig'
     selectedCategory: 'ALL',      // 'ALL' | 'COFFEE' | 'TEA' | 'FREEZE' | 'PASTRY'
-    qrSelectedCategory: 'ALL',    // 'ALL' | 'COFFEE' | 'TEA' | 'FREEZE' | 'PASTRY'
+
     searchQuery: '',
     historyPage: 0,
     ledgerPage: 0,
@@ -36,12 +36,7 @@
     zReportCounts: {},
     zReportOtherCash: 0,
     drawerRequestPending: false,
-    taxConfigDirty: false,
-    qrCart: [],
-    qrTableName: 'Tại quầy',
-    qrMember: null,
-    lastQrOrder: null,
-    qrSubmitting: false
+    taxConfigDirty: false
   };
 
   const CATEGORY_MAP = {
@@ -81,30 +76,11 @@
     return query.split(/\s+/).every(word => searchable.includes(word));
   }
 
+  const { escapeHtml, formatVND } = window.CafeCounterView;
+
   function menuPhoto(product, cssClass) {
     const item = typeof product === 'string' ? window.FnBDB.getState().menuItems.find(entry => entry.id === product) : product;
-    const fallback = /^MN-(0[1-9]|1[0-9]|2[0-2])$/.test(item?.id)
-      ? 'assets/menu/' + item.id.toLowerCase() + '.webp?v=20261202' : '';
-    const categoryPhoto = { coffee: '01', tea: '10', freeze: '15', bakery: '21' };
-    const backup = fallback || ('assets/menu/mn-' + (categoryPhoto[item?.iconType] || '01') + '.webp?v=20261202');
-    return '<img class="' + cssClass + '" src="' + escapeHtml(item?.photoUrl || backup) +
-      '" data-fallback="' + escapeHtml(backup) + '" width="256" height="256" alt="" decoding="async" loading="lazy" />';
-  }
-
-  function escapeHtml(str) {
-    if (str === null || str === undefined) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function formatVND(val) {
-    if (window.FnBDB && typeof window.FnBDB.formatVND === 'function') {
-      return window.FnBDB.formatVND(val);
-    }
-    return Math.round(Number(val) || 0).toLocaleString('vi-VN') + 'đ';
+    return window.CafeCounterView.menuPhoto(item, cssClass);
   }
 
   function parsePositiveNumberStrict(rawVal, allowZero) {
@@ -185,7 +161,7 @@
   window.switchRole = function (role) {
     if (!window.CafeCloud.viewAllowed(role)) return;
     if (window.CafeCloud.isActive()) return applyRoleUiSwitch(role);
-    if (!['staff', 'customer', 'manager', 'admin'].includes(role)) return;
+    if (!['staff', 'members', 'manager', 'admin'].includes(role)) return;
 
     // Enforce RBAC for Manager P&L & System Admin if restricted in RBAC matrix
     if (role === 'manager' && uiState.activeRole !== 'manager') {
@@ -312,6 +288,17 @@
     }
   };
 
+  window.copyGuestScreen = async function () {
+    if (!window.CafeCloud.isActive()) {
+      showToast('Cần đăng nhập để ghép quầy', 'Đăng nhập bằng tài khoản thu ngân hoặc quản lý.', 'warning');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(await operations.counterUrl());
+      showToast('Đã sao chép link màn hình khách', 'Mở link trên máy hoặc máy tính bảng tại quầy.', 'success');
+    } catch (error) { showToast('Chưa sao chép được liên kết', error.message, 'warning'); }
+  };
+
   window.openGeneralSettings = function () {
     requireManagerPinOrExecute('PERM_SYS_CONFIG', 'Mở cài đặt chung', function () {
       applyRoleUiSwitch('admin');
@@ -378,6 +365,9 @@
   // ============================================================================
   function renderTopBar() {
     const st = window.FnBDB.getState();
+    const barista = window.CafeCloud.actor()?.role === 'BARISTA';
+    $('btnMultiWindowSync').hidden = barista;
+    $('copyGuestScreen').hidden = barista;
     $('parkedCountText').textContent = String(st.heldOrders.length);
     $('kdsPendingTabBadge').textContent = st.kdsTickets.length + ' đơn chờ';
 
@@ -527,7 +517,7 @@
     const product = st.menuItems.find(item => item.id === itemId);
     if (!product || product.archived || product.isOutOfStock) {
       showToast('Món đang hết hàng', 'Chọn món khác hoặc kiểm tra lại tình trạng bán.', 'warning');
-      return;
+      return false;
     }
     const current = options.line || {};
     const drink = product.iconType !== 'bakery';
@@ -543,7 +533,7 @@
     }));
     const selectedToppings = new Set((current.toppings || []).map(topping => topping.id));
     $('itemEditorTitle').textContent = product.name;
-    $('itemEditorMode').textContent = options.line ? 'Chỉnh món' : 'Tùy chỉnh món';
+    $('itemEditorMode').textContent = options.requestId ? 'Khách muốn thử · Xác nhận tùy chọn' : options.line ? 'Chỉnh món' : 'Tùy chỉnh món';
     $('itemEditorOptions').innerHTML = `
       ${drink ? radioGroup('Cỡ ly', 'size', sizes, size) : ''}
       ${drink ? radioGroup('Lượng đường', 'sugar', st.modifiers.sugarLevels.map(entry => ({ code: entry.code, label: entry.code + '%' })), current.sugar || '100') : ''}
@@ -554,14 +544,15 @@
       </div></fieldset>` : ''}
       <div class="editor-fields">
         <label>Số lượng<input name="quantity" type="number" required min="1" max="${Math.max(999, current.qty || 1)}" value="${current.qty || 1}" /></label>
-        ${options.customer ? '' : `<label>Hình thức cho cả đơn
+        <label>Hình thức cho cả đơn
           <select name="channel">${st.modifiers.channels.map(entry => `<option value="${entry.code}"${entry.code === st.activeCart.channel ? ' selected' : ''}>${escapeHtml(entry.label.split(' (')[0])}</option>`).join('')}</select>
-        </label>`}
+        </label>
       </div>
       <label class="editor-note">Ghi chú pha chế<textarea name="note" maxlength="250" rows="2" placeholder="Ví dụ: để đá riêng">${escapeHtml(current.note || '')}</textarea></label>`;
     uiState.editor = { product, ...options };
     updateItemEditorTotal();
     $('itemEditor').showModal();
+    return true;
   }
 
   function readItemEditor() {
@@ -588,21 +579,34 @@
     $('itemEditorClose').onclick = $('itemEditorCancel').onclick = () => editor.close();
     editor.addEventListener('click', event => { if (event.target === editor) editor.close(); });
     form.addEventListener('input', updateItemEditorTotal);
-    form.addEventListener('submit', function (event) {
+    form.addEventListener('submit', async function (event) {
       event.preventDefault();
-      const { product, line, customer, qrIndex } = uiState.editor;
+      const { product, line, requestId } = uiState.editor;
       const { channel, ...selection } = readItemEditor();
-      if (customer) {
-        if (line) uiState.qrCart[qrIndex] = { ...line, ...selection };
-        else window.addQrMobileItem(product.id, selection.size, selection);
-        renderCustomerView();
-      } else if (line) {
+      const button = $('itemEditorSubmit');
+      if (button.disabled) return;
+      if (requestId) {
+        button.disabled = true;
+        try {
+          if (!window.FnBDB.addToCart(product.id, selection, channel, requestId)) {
+            throw new Error('Món hiện không thể thêm vào đơn.');
+          }
+          await window.FnBSQL.flush();
+          editor.close();
+        } catch (error) {
+          showToast('Chưa tiếp nhận được món', error.message, 'warning');
+        } finally {
+          button.disabled = false;
+          operations.refreshCustomerRequests();
+        }
+        return;
+      }
+      if (line) {
         window.FnBDB.updateCartItem(line.uid, selection, channel);
       } else {
         window.FnBDB.addToCart(product.id, selection, channel);
       }
       editor.close();
-      if (customer && line) window.openQrCartReviewModal();
     });
   }
 
@@ -1465,218 +1469,6 @@
         window.switchStaffTab('pos');
       } catch (error) { form.querySelector('output').textContent = error.message; }
     };
-  };
-
-  // ============================================================================
-  // 7. ROLE 2: CUSTOMER VIEW (CFD DUAL SCREEN & FULL 22-ITEM QR ORDER) - FIXED CRIT-07 & HIGH-08
-  // ============================================================================
-  function qrSummary() {
-    return window.FnBDB.computeCartSummary({
-      channel: 'DINE_IN', customerId: uiState.qrMember?.id, items: uiState.qrCart
-    });
-  }
-
-  function renderCustomerView() {
-    const st = window.FnBDB.getState();
-    $('qrLoyaltyStatusText').textContent = uiState.qrMember
-      ? uiState.qrMember.name + ' · Ưu đãi ' + uiState.qrMember.discountPct + '%' : '';
-    const icon = CATEGORY_MAP[uiState.qrSelectedCategory];
-    const live = window.CafeCloud.guestLive();
-    const canOrder = operations.customerCanOrder();
-    const catalog = live ? window.CafeCloud.publicCatalog() : null;
-    $('qrOrderActions').hidden = !canOrder;
-    $('customerMenuPage').classList.toggle('catalog-only', !canOrder);
-    const offers = live ? catalog?.offers || [] : window.FnBDB.publishedOffers();
-    $('customerOfferSection').hidden = !offers.length;
-    $('customerOffers').innerHTML = offers.length ? '<div class="customer-offer-grid">' + offers.map(offer => `
-      <article class="customer-offer"><strong>${escapeHtml(offer.title)}</strong>
-      <span>Giảm ${offer.type === 'PERCENT' ? Number(offer.value) + '%' : formatVND(offer.value)} · Mã ${escapeHtml(offer.code)}</span>
-      <small>${offer.minOrder ? 'Đơn từ ' + formatVND(offer.minOrder) : 'Theo điều kiện chương trình'}${offer.endsOn ? ' · Đến ' + escapeHtml(offer.endsOn) : ''}</small>
-      ${offer.code === 'TCH15' ? '<small>Áp dụng cho đơn có trà hoặc đá xay</small>' : offer.code === 'COMBOSANG' ? '<small>Áp dụng cho đơn có cà phê và bánh</small>' : ''}</article>`).join('') + '</div>' : '';
-    const menu = (live ? catalog?.menu || [] : st.menuItems).filter(item =>
-      !item.archived && !item.isOutOfStock && (!icon || icon === item.iconType));
-    const noItems = live && !catalog ? 'Đang tải thực đơn cửa hàng…' : 'Danh mục này hiện chưa có món.';
-    $('qrMobileMenuContainer').innerHTML = `
-      <nav class="customer-categories" aria-label="Danh mục thực đơn">
-      ${Object.entries(CATEGORY_LABELS).map(([key, label]) => `<button type="button"
-        aria-pressed="${uiState.qrSelectedCategory === key}" onclick="window.setQrCategoryFilter('${key}')">${label}</button>`).join('')}
-      </nav>${customerMenuGrid(menu, !canOrder, noItems)}`;
-    if (canOrder) {
-      const summary = qrSummary();
-      $('qrCartCount').textContent = summary.totalQty;
-      $('qrReviewButton').disabled = summary.totalQty === 0;
-      operations.renderSelfOrder(summary);
-    } else {
-      operations.renderCounter();
-    }
-  }
-
-  function customerMenuGrid(menu, readOnly, emptyMessage) {
-    const cards = menu.map(item => {
-      const content = `<span class="customer-item-media">${menuPhoto(item, 'menu-photo')}</span>
-        <span class="customer-product-name"><strong>${escapeHtml(item.name)}</strong><small>${item.iconType === 'bakery' ? '' : 'Từ '}${formatVND(Math.min(...Object.values(item.prices)))}</small></span>`;
-      return readOnly ? `<article class="customer-menu-item">${content}</article>` :
-        `<button type="button" class="customer-menu-item" onclick="window.openQrCustomizeModal('${escapeHtml(item.id)}')">
-          ${content}<span class="customer-item-add" aria-hidden="true">+</span></button>`;
-    }).join('');
-    return `<div class="customer-menu-grid">${cards || '<p>' + escapeHtml(emptyMessage) + '</p>'}</div>`;
-  }
-
-  window.setQrCategoryFilter = function (category) {
-    uiState.qrSelectedCategory = category;
-    renderCustomerView();
-    $('qrMobileMenuContainer').querySelector('[aria-pressed="true"]')?.focus();
-  };
-
-  window.updateQrTableNumber = function (val) {
-    uiState.qrTableName = val || 'Bàn 09';
-    showToast('Đã chọn vị trí QR Order', 'Khách đang đặt món từ mã QR tại: ' + uiState.qrTableName, 'info');
-  };
-
-  window.lookupQrLoyaltyMember = function () {
-    const phoneInput = $('qrCustomerPhoneInput');
-    const phone = phoneInput ? phoneInput.value.trim() : '';
-    const st = window.FnBDB.getState();
-    const found = (st.loyaltyMembers || []).find(function (m) { return phone && m.phone === phone; });
-    $('qrCreateMember').hidden = Boolean(found) || !/^0[0-9]{9,10}$/.test(phone);
-    if (found) {
-      uiState.qrMember = found;
-      renderCustomerView();
-      showToast('Tra cứu Thành viên thành công!', 'Xin chào ' + found.name + ' (Hạng ' + found.tier + ' -' + found.discountPct + '% • ' + found.points + ' Beans).', 'success');
-    } else {
-      uiState.qrMember = null;
-      renderCustomerView();
-      showToast('Chưa tìm thấy hồ sơ', 'Bạn có thể tạo hồ sơ thành viên.', 'warning');
-    }
-  };
-
-  window.createQrDemoMember = function () {
-    const phone = $('qrCustomerPhoneInput').value.trim();
-    openDynamicModal('Tạo hồ sơ thành viên', '<form id="qrMemberForm" class="ops-form"><label>Tên của bạn<input name="name" required minlength="2" maxlength="100" /></label><output aria-live="polite"></output></form>',
-      '<button type="submit" form="qrMemberForm" class="btn-touch btn-primary">Tạo hồ sơ</button>');
-    $('qrMemberForm').onsubmit = event => {
-      event.preventDefault();
-      try {
-        uiState.qrMember = window.FnBDB.upsertDemoMember({ name: event.currentTarget.elements.name.value, phone, tier: 'MEMBER' });
-        $('qrCreateMember').hidden = true;
-        window.closeModal('dynamicActionModal');
-        renderCustomerView();
-      } catch (error) { event.currentTarget.querySelector('output').textContent = error.message; }
-    };
-  };
-
-  window.addQrMobileItem = function (itemId, sizeCode, customOpts) {
-    const st = window.FnBDB.getState();
-    const item = st.menuItems.find(function (m) { return m.id === itemId; });
-    if (!item) return;
-    const sz = sizeCode || 'M';
-    const price = item.prices[sz] || item.prices.M;
-    const opts = customOpts || {};
-    const sugar = opts.sugar || '100';
-    const ice = opts.ice || 'NORMAL';
-    const toppings = opts.toppings || [];
-    const note = opts.note || '';
-
-    const topSig = toppings.map(function (t) { return t.id; }).sort().join(',');
-    const existing = uiState.qrCart.find(function (x) {
-      const xTop = (x.toppings || []).map(function (t) { return t.id; }).sort().join(',');
-      return x.itemId === itemId && x.size === sz && x.sugar === sugar && x.ice === ice && xTop === topSig && (x.note || '') === note;
-    });
-    if (existing) {
-      existing.qty += opts.qty || 1;
-    } else {
-      uiState.qrCart.push({
-        itemId: item.id,
-        name: item.name,
-        size: sz,
-        price: price,
-        qty: opts.qty || 1,
-        sugar: sugar,
-        ice: ice,
-        toppings: toppings,
-        note: note
-      });
-    }
-    renderCustomerView();
-    showToast('Đã thêm vào giỏ QR Order', '+1 ' + item.name + ' (Size ' + sz + ', ' + sugar + '% Đường)', 'info');
-  };
-
-  window.openQrCustomizeModal = function (itemId) {
-    showItemEditor(itemId, { customer: true });
-  };
-
-  window.editQrItem = function (idx) {
-    const line = uiState.qrCart[idx];
-    if (!line) return;
-    window.closeModal('dynamicActionModal');
-    showItemEditor(line.itemId, { customer: true, line, qrIndex: idx });
-  };
-
-  window.openQrCartReviewModal = function () {
-    const summary = qrSummary();
-    if (!summary.totalQty) return;
-    const rows = summary.cart.items.map((item, i) => `
-      <div class="basket-line">
-        <div><strong>${item.qty} × ${escapeHtml(item.name)}</strong><small>${escapeHtml(itemModifiers(item))}</small></div>
-        <div><strong>${formatVND(item.lineTotal)}</strong>
-          <button type="button" class="util-btn" onclick="window.editQrItem(${i})">Sửa</button>
-          <button type="button" class="util-btn" onclick="window.removeQrCartItem(${i})">Xóa</button></div>
-      </div>`).join('');
-    openDynamicModal(
-      'Đơn của bạn · ' + uiState.qrTableName,
-      rows + `<div class="customer-total"><span>Tổng cộng</span><strong>${formatVND(summary.grandTotalPayable)}</strong></div>
-        <p class="customer-order-status">Đặt món thử nghiệm. Hệ thống ghi đơn vào quầy pha chế trên trình duyệt này.</p>`,
-      `<button type="button" class="btn-touch btn-outline" onclick="window.closeModal('dynamicActionModal')">Chọn thêm</button>` +
-      '<button type="button" class="btn-touch btn-primary" onclick="window.submitCustomerQrOrder()">Gửi đơn thử nghiệm</button>'
-    );
-  };
-
-  window.removeQrCartItem = function (idx) {
-    uiState.qrCart.splice(idx, 1);
-    renderCustomerView();
-    if (uiState.qrCart.length) window.openQrCartReviewModal();
-    else window.closeModal('dynamicActionModal');
-  };
-
-  window.submitCustomerQrOrder = async function () {
-    if (!uiState.qrCart.length || uiState.qrSubmitting) return;
-    uiState.qrSubmitting = true;
-    try {
-      const completed = window.FnBDB.checkoutCustomOrder({
-        channel: 'DINE_IN',
-        tableName: uiState.qrTableName,
-        customerId: uiState.qrMember?.id,
-        customerName: uiState.qrMember?.name || 'Khách tại bàn',
-        items: uiState.qrCart
-      }, { paymentMethod: 'VIETQR', source: 'QR tại bàn · thử nghiệm', skipTableUpdate: true });
-      if (!await confirmStoredOrder(completed)) return;
-      uiState.lastQrOrder = completed;
-      uiState.qrCart = [];
-      $('qrOrderStatus').textContent = 'Đã gửi đơn ' + completed.orderNumber + ' đến quầy pha chế.';
-      window.closeModal('dynamicActionModal');
-      renderCustomerView();
-    } finally {
-      uiState.qrSubmitting = false;
-    }
-  };
-
-  window.submitVatInvoiceRequest = async function () {
-    const order = uiState.lastQrOrder;
-    const taxCode = $('vatTaxCodeInput').value.trim();
-    const company = $('vatCompanyNameInput').value.trim();
-    const email = $('vatEmailInput').value.trim();
-    if (!order || !taxCode || !company || !email || !$('vatEmailInput').checkValidity()) {
-      showToast('Cần thông tin hóa đơn', 'Gửi đơn trước và nhập mã số thuế, tên đơn vị và email hợp lệ.', 'warning');
-      return;
-    }
-    const request = window.FnBDB.requestVatInvoice({ taxCode, buyerCompany: company, email, orderId: order.id });
-    if (!request) {
-      showToast('Đơn không còn trong dữ liệu thiết bị', 'Kiểm tra lại đơn trước khi yêu cầu hóa đơn.', 'warning');
-      return;
-    }
-    try { await window.FnBSQL.flush(); } catch { return; }
-    window.closeModal('vatInvoiceModal');
-    showToast('Đã ghi yêu cầu hóa đơn thử nghiệm', 'Đơn ' + order.orderNumber, 'success');
   };
 
   // ============================================================================
@@ -2713,7 +2505,7 @@
     }
 
     window.addEventListener('keydown', function (ev) {
-      if ($('itemEditor').open || document.body.classList.contains('guest-display')) return;
+      if ($('itemEditor').open) return;
       const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
       const isInputFocused = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
@@ -2822,7 +2614,7 @@
     renderTopBar();
     operations.applyStoreSettings();
     if (uiState.activeRole === 'staff') renderStaffView();
-    if (uiState.activeRole === 'customer') renderCustomerView();
+    if (uiState.activeRole === 'members') operations.renderCustomers();
     if (uiState.activeRole === 'manager') renderManagerView();
     if (uiState.activeRole === 'admin') renderAdminView();
   }
@@ -2840,6 +2632,7 @@
   }
 
   async function initApp() {
+    if (new URLSearchParams(location.search).get('role') === 'customer') return;
     if (!window.FnBDB || !window.FnBSQL) {
       $('startupStatus').textContent = 'Không tải được mã cơ sở dữ liệu. Vui lòng tải lại trang.';
       console.error('FnBDB is not loaded!');
@@ -2860,11 +2653,8 @@
       const params = new URLSearchParams(window.location.search);
       const roleParam = params.get('role');
       const tabParam = params.get('tab');
-      if (roleParam && ['staff', 'customer', 'manager', 'admin'].includes(roleParam)) {
+      if (roleParam && ['staff', 'members', 'manager', 'admin'].includes(roleParam)) {
         uiState.activeRole = roleParam;
-      }
-      if (roleParam === 'customer' && params.get('view') === 'guest') {
-        document.body.classList.add('guest-display');
       }
       if (tabParam) {
         if (uiState.activeRole === 'staff' && ['pos', 'pickup', 'kds', 'delivery', 'history', 'zreport'].includes(tabParam)) uiState.activeStaffTab = tabParam;
@@ -2875,7 +2665,7 @@
       // ignore
     }
 
-    operations = window.createCafeOperations({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers });
+    operations = window.createCafeOperations({ escapeHtml, formatVND, openDynamicModal, showToast, menuPhoto, itemModifiers, showItemEditor });
     operations.bind();
     document.addEventListener('error', event => {
       const image = event.target;
@@ -2967,7 +2757,7 @@
         if (view === 'manager') activateManagerTabInternal(uiState.activeManagerTab);
         if (view === 'admin') window.switchAdminTab(uiState.activeAdminTab);
       },
-      toast: showToast, modal: openDynamicModal, escape: escapeHtml, publicUpdate: renderAll
+      toast: showToast, modal: openDynamicModal, escape: escapeHtml
     });
     startLiveTimers();
   }

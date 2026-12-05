@@ -3,6 +3,70 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { fixture } from './fixture.mjs';
 
+test('API: yêu cầu từ màn hình khách về đúng quầy và được tiếp nhận đúng một lần', async t => {
+  const { account, call, op, state } = await fixture(t);
+  const a = await account('CASHIER','counter-a');
+  const b = await account('CASHIER','counter-b');
+  const { screen } = await call('/counter-screen', { token:a.token, body:{} });
+  await call('/counter-screen', { token:b.token, body:{} });
+  const body = { id:randomUUID(), itemId:'MN-01' };
+  const send = payload => call('/display/' + screen + '/requests', { body:payload });
+  await Promise.all([send(body), send({ ...body, id:randomUUID() })]);
+  const { requests } = await call('/counter-requests', { token:a.token });
+  assert.equal(requests.length, 1);
+  assert.equal((await call('/counter-requests', { token:b.token })).requests.length, 0);
+  assert.equal((await state(a.token)).activeCart.items.length, 0);
+  const args = ['MN-01', { size:'M', sugar:'70', qty:1 }, 'DINE_IN', requests[0].id];
+  await op(b.token, 'addToCart', args, 409);
+  await op(a.token, 'addToCart', args);
+  await op(a.token, 'addToCart', args, 409);
+  const client = await call('/display/' + screen);
+  assert.equal(client.requests.length, 0);
+  assert.equal(client.display.items[0].sugar, '70');
+  assert.equal(client.display.items[0].qty, 1);
+  const { requests:next } = await send({ id:randomUUID(), itemId:'MN-02' });
+  await op(a.token, 'dismissCustomerRequest', [next[0].id]);
+  assert.equal((await call('/counter-requests', { token:a.token })).requests.length, 0);
+});
+
+test('API: lịch sử thành viên và ưu đãi tự lên hạng theo đơn chưa hoàn tiền', async t => {
+  const { account, admin, add, call, op, pay } = await fixture(t);
+  const { token } = await account('CASHIER');
+  const { member } = await call('/members', { token, body:{ name:'Khách QA Hạng', phone:'0900000901', tier:'MEMBER' }, status:201 });
+  await op(admin, 'saveOffer', [{ code:'QASILVER', title:'Ưu đãi hạng Bạc', type:'FIXED', value:1000, minOrder:0,
+    minimumTier:'SILVER' }]);
+  assert.equal((await call('/catalog')).offers.some(offer => offer.code === 'QASILVER'), false);
+  const find = async () => (await call('/members/find', { token, body:{ phone:member.phone } })).member;
+  let last;
+  for (let i = 0; i < 5; i++) {
+    await add(token);
+    await op(token, 'setCartMeta', [{ customerId:member.id, voucherCode:'QASILVER' }]);
+    last = await pay(token, 'CASH', 39000, i + 1);
+  }
+  const upgraded = await find();
+  assert.equal(upgraded.paidOrders, 5);
+  assert.equal(upgraded.tier, 'SILVER');
+  assert.equal(upgraded.discountPct, 2);
+  const path = '/members/' + member.id + '/orders';
+  await call(path, { token, status:403 });
+  const history = await call(path, { token:admin });
+  assert.equal(history.orders.length, 5);
+  assert.equal(history.orders[0].orderNumber, last.orderNumber);
+  await add(token);
+  await op(token, 'setCartMeta', [{ customerId:member.id, voucherCode:'QASILVER' }]);
+  const discounted = await pay(token, 'CASH', 37220, 6);
+  assert.equal(discounted.discount, 1780);
+  for (const order of [last,discounted]) {
+    await op(admin, 'refundOrder', [order.id,'QA hủy đơn',false]);
+    await op(admin, 'refundOrder', [order.id,'QA hoàn tiền',true]);
+  }
+  assert.equal((await find()).tier, 'MEMBER');
+  const updated = await call(path, { token:admin });
+  assert.equal(updated.member.paidOrders, 4);
+  assert.equal(updated.member.totalSpent, 156000);
+  assert.equal(updated.orders.filter(order=>order.status==='REFUNDED').length, 2);
+});
+
 test('API: cấu hình VietQR dùng mốc từng trường và che số tài khoản trong audit', async t => {
   const { admin, op, state } = await fixture(t);
   const original = { storeName:'QA', branchName:'QA', bankBin:'970436', bankAccount:'0000000000', bankOwner:'QA',

@@ -1,9 +1,10 @@
 import { createStore } from './store.mjs';
 import { randomUUID } from 'node:crypto';
+import { loyaltyTiers, memberColumns, memberView } from './loyalty.mjs';
 
-const tiers = { MEMBER: 0, SILVER: 0, GOLD: 5, DIAMOND: 10 };
 const codePattern = /^[A-Za-z0-9_-]{20,80}$/;
 const statement = (sql, ...args) => ({ sql, args });
+const customerPageSize = 25;
 
 const schema = [
   `CREATE TABLE IF NOT EXISTS vip_members (
@@ -15,6 +16,7 @@ const schema = [
     order_id TEXT PRIMARY KEY, member_id TEXT NOT NULL REFERENCES vip_members(id),
     total INTEGER NOT NULL CHECK(total >= 0), points INTEGER NOT NULL CHECK(points >= 0), created_at TEXT NOT NULL
   )`,
+  `CREATE INDEX IF NOT EXISTS vip_credit_member ON vip_credits(member_id, created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS counter_displays (
     id TEXT PRIMARY KEY, document TEXT NOT NULL, expires_at INTEGER NOT NULL
   )`,
@@ -27,11 +29,6 @@ const schema = [
 
 function phoneNumber(value) {
   return String(value || '').trim().replace(/[ .-]/g, '').replace(/^(?:\+84|84)/, '0');
-}
-
-function memberView(row) {
-  return row && { id: row.id, phone: row.phone, name: row.name, tier: row.tier, discountPct: tiers[row.tier],
-    points: Number(row.points), totalSpent: Number(row.total_spent) };
 }
 
 async function jsonBody(request) {
@@ -70,7 +67,7 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
       WHERE id = (SELECT member_id FROM vip_credits WHERE order_id = NEW.order_id);
   END`));
   const readMember = async (column, id) => memberView((await database.execute(
-    statement(column === 'phone' ? 'SELECT * FROM vip_members WHERE phone = ?' : 'SELECT * FROM vip_members WHERE id = ?', id)
+    statement(`SELECT ${memberColumns} FROM vip_members m WHERE ${column === 'phone' ? 'm.phone' : 'm.id'}=?`, id)
   )).rows[0]);
 
   return async function handle(request, response) {
@@ -94,16 +91,23 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
     const path = url.searchParams.get('route') || url.pathname.replace(/^\/api\/shared(?=\/|$)/, '');
     const method = request.method;
     const screen = path.match(/^\/display\/([A-Za-z0-9_-]{20,80})$/)?.[1];
+    const requestScreen = path.match(/^\/display\/([A-Za-z0-9_-]{20,80})\/requests$/)?.[1];
     const now = new Date().toISOString();
 
     try {
       if (method === 'GET' && path === '/health') return send(200, { service: 'quay-ca-phe', ready: true });
+      if (method === 'POST' && requestScreen) {
+        return send(200, { requests:await store.submitCustomerRequest(requestScreen, await jsonBody(request)) });
+      }
       if (method === 'GET' && screen) {
         const row = (await database.execute(statement(`SELECT s.username, a.enabled, a.role, p.document
           FROM counter_screens s JOIN staff_accounts a ON a.username = s.username
           LEFT JOIN counter_displays p ON p.id = s.id AND p.expires_at > ? WHERE s.id = ?`, Date.now(), screen))).rows[0];
         const paired = Boolean(row && Number(row.enabled) && ['CASHIER','MANAGER','ADMIN'].includes(row.role));
-        return send(200, { paired, display: paired ? await store.counterDisplay(row.username, row.document ? JSON.parse(row.document) : null) : null });
+        if (!paired) return send(200, { paired, display:null, requests:[] });
+        const [display, requests] = await Promise.all([store.counterDisplay(row.username, row.document ? JSON.parse(row.document) : null),
+          store.counterRequests(screen)]);
+        return send(200, { paired, display, requests });
       }
       const actor = await store.authenticate(request);
       if (/^\/(?:auth|accounts|store|pickup|catalog)(?:\/|$)/.test(path)) {
@@ -113,10 +117,44 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
       if (!actor) return send(401, { error: 'Đăng nhập bằng tài khoản nhân viên.' });
       if (!['CASHIER','MANAGER','ADMIN'].includes(actor.role)) return send(403, { error: 'Vai trò không có quyền.' });
       if (method === 'GET' && path === '/session') return send(200, { ready: true });
+      if (method === 'GET' && path === '/counter-requests') {
+        const { rows } = await database.execute(statement('SELECT id FROM counter_screens WHERE username=?', actor.username));
+        return send(200, { requests:await store.counterRequests(rows[0]?.id) });
+      }
       if (method === 'POST' && path === '/members/find') {
         const phone = phoneNumber((await jsonBody(request)).phone);
         if (!/^0[0-9]{9,10}$/.test(phone)) return send(400, { error: 'Số điện thoại không hợp lệ.' });
         return send(200, { member: await readMember('phone', phone) });
+      }
+      const historyId = path.match(/^\/members\/(VIP-[0-9a-f-]{36})\/orders$/)?.[1];
+      if (method === 'GET' && (path === '/members' || historyId)) {
+        if (!['MANAGER','ADMIN'].includes(actor.role)) return send(403, { error:'Cần quyền quản lý để xem hồ sơ và lịch sử mua.' });
+        const page = Number(url.searchParams.get('page') || 0);
+        if (!Number.isSafeInteger(page) || page < 0 || page > 100000) return send(400, { error:'Trang không hợp lệ.' });
+        const offset = page * customerPageSize;
+        if (historyId) {
+          const member = await readMember('id', historyId);
+          if (!member) return send(404, { error:'Không tìm thấy hồ sơ.' });
+          const { rows } = await database.execute(statement(`SELECT l.document, l.total, l.payment, l.channel,
+            r.created_at AS refunded_at FROM vip_credits c
+            JOIN cafe_order_ledger l ON l.id=c.order_id LEFT JOIN cafe_refunds r ON r.order_id=c.order_id
+            WHERE c.member_id=? ORDER BY c.created_at DESC,c.rowid DESC LIMIT ? OFFSET ?`,
+            historyId, customerPageSize + 1, offset));
+          const orders = rows.slice(0,customerPageSize).map(row => {
+            const { orderNumber, timestamp, items, refund } = JSON.parse(row.document);
+            return { orderNumber, timestamp, items:(items || []).map(({ name, qty, size, lineTotal }) => ({ name, qty, size, lineTotal })),
+              total:Number(row.total), method:row.payment, channel:row.channel,
+              status:row.refunded_at ? 'REFUNDED' : refund?.status === 'PENDING' ? 'REFUND_PENDING' : 'PAID' };
+          });
+          return send(200, { member, orders, hasNext:rows.length > customerPageSize });
+        }
+        const query = (url.searchParams.get('q') || '').trim().slice(0,100);
+        const phone = phoneNumber(query);
+        const { rows } = await database.execute(statement(`SELECT ${memberColumns} FROM vip_members m
+          WHERE ?='' OR (?<>'' AND instr(m.phone,?)>0) OR instr(replace(lower(m.name),'Đ','đ'),?)>0
+          ORDER BY m.name COLLATE NOCASE, m.id LIMIT ? OFFSET ?`,
+          query, phone, phone, query.toLocaleLowerCase('vi'), customerPageSize + 1, offset));
+        return send(200, { members:rows.slice(0,customerPageSize).map(memberView), hasNext:rows.length > customerPageSize, tiers:loyaltyTiers });
       }
       const memberId = path.match(/^\/members\/(VIP-[0-9a-f-]{36})$/)?.[1];
       if ((method === 'POST' && path === '/members') || (method === 'PATCH' && memberId)) {
@@ -124,7 +162,7 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
         const phone = phoneNumber(body.phone);
         const name = String(body.name || '').trim();
         const tier = String(body.tier || '');
-        if (!/^0[0-9]{9,10}$/.test(phone) || name.length < 2 || name.length > 100 || !Object.hasOwn(tiers, tier)) {
+        if (!/^0[0-9]{9,10}$/.test(phone) || name.length < 2 || name.length > 100 || !loyaltyTiers.some(entry => entry.id === tier)) {
           return send(400, { error: 'Kiểm tra tên, số điện thoại và hạng thành viên.' });
         }
         if (actor.role === 'CASHIER' && (memberId || tier !== 'MEMBER')) {
@@ -133,9 +171,14 @@ export async function makeHandler(database, { staffKey, allowedOrigins }) {
         const id = memberId || 'VIP-' + randomUUID();
         if (memberId && !await readMember('id', id)) return send(404, { error: 'Không tìm thấy hồ sơ.' });
         try {
-          await database.execute(memberId
-            ? statement('UPDATE vip_members SET phone = ?, name = ?, tier = ?, updated_at = ? WHERE id = ?', phone, name, tier, now, id)
-            : statement('INSERT INTO vip_members (id, phone, name, tier, updated_at) VALUES (?, ?, ?, ?, ?)', id, phone, name, tier, now));
+          if (memberId) {
+            await database.batch([
+              statement('UPDATE vip_members SET phone = ?, name = ?, tier = ?, updated_at = ? WHERE id = ?', phone, name, tier, now, id),
+              statement('UPDATE cafe_shop SET revision=revision+1 WHERE id=1')
+            ], 'write');
+          } else {
+            await database.execute(statement('INSERT INTO vip_members (id, phone, name, tier, updated_at) VALUES (?, ?, ?, ?, ?)', id, phone, name, tier, now));
+          }
         } catch (error) {
           if (/unique.*phone|phone.*unique/i.test(error.message)) return send(409, { error: 'Số điện thoại đã có hồ sơ.' });
           throw error;

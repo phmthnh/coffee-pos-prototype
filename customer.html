@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Thực đơn · Quầy Cà Phê</title>
+  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="workspace.css?v=5">
+  <link rel="stylesheet" href="operations.css?v=15">
+  <script defer src="vendor/qrcode.js"></script>
+  <script defer src="counter-view.js?v=15"></script>
+  <script defer src="customer-screen.js?v=15"></script>
+</head>
+<body class="customer-screen">
+  <main class="customer-page customer-menu-page" id="customerMenuPage">
+    <header class="customer-menu-header">
+      <div>
+        <p id="customerBranch">Tại quầy</p>
+        <h1 id="customerBrand">Quầy Cà Phê</h1>
+        <p id="customerTagline">Cà phê, trà và bánh tại quầy.</p>
+      </div>
+      <a class="customer-route customer-order-jump" href="#customerBasket">Xem đơn và tổng tiền</a>
+    </header>
+    <div class="customer-order-layout">
+      <section class="customer-catalog-pane" aria-label="Thực đơn">
+        <details id="customerOfferSection" class="customer-offers" hidden>
+          <summary>Ưu đãi tại quầy</summary>
+          <div id="customerOffers"></div>
+        </details>
+        <nav class="customer-categories" id="customerCategories" aria-label="Danh mục thực đơn">
+          <button type="button" data-category="" aria-pressed="true">Tất cả</button>
+          <button type="button" data-category="coffee" aria-pressed="false">Cà phê</button>
+          <button type="button" data-category="tea" aria-pressed="false">Trà</button>
+          <button type="button" data-category="freeze" aria-pressed="false">Đá xay</button>
+          <button type="button" data-category="bakery" aria-pressed="false">Bánh</button>
+        </nav>
+        <div class="customer-menu catalog-only" id="qrMobileMenuContainer">
+          <div class="customer-menu-grid" id="customerMenuGrid"><p>Đang tải thực đơn…</p></div>
+        </div>
+      </section>
+      <aside class="customer-basket" id="customerBasket" aria-labelledby="customerOrderHeading">
+        <header class="customer-order-header">
+          <h2 id="customerOrderHeading">Đơn của bạn</h2>
+          <p id="customerOrderState" role="status"></p>
+          <p id="customerPendingStatus" role="status" hidden></p>
+        </header>
+        <div class="customer-order-scroll">
+          <div id="customerOrderItems"></div>
+          <section class="counter-payment" id="cfdPaymentCard" hidden aria-live="polite"></section>
+        </div>
+        <footer class="customer-price-footer">
+          <dl id="customerPriceBreakdown"></dl>
+          <div class="customer-total"><span>Tổng thanh toán</span><strong id="customerOrderTotal">0đ</strong></div>
+        </footer>
+      </aside>
+    </div>
+  </main>
+  <dialog class="customer-product-dialog" id="customerProduct" aria-labelledby="customerProductTitle">
+    <form method="dialog" class="customer-product-top">
+      <button type="submit" class="btn-touch btn-outline" autofocus>Đóng</button>
+    </form>
+    <div id="customerProductPhoto" class="customer-product-photo"></div>
+    <div class="customer-product-detail">
+      <p id="customerProductCategory"></p>
+      <h2 id="customerProductTitle"></h2>
+      <strong id="customerProductPrice"></strong>
+      <p id="customerProductDescription"></p>
+      <div class="customer-product-actions">
+        <button type="button" class="btn-touch btn-primary" id="customerTryProduct">Muốn thử món này</button>
+        <output id="customerTryStatus" aria-live="polite"></output>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
