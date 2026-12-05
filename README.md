@@ -46,7 +46,8 @@ Turso giữ dữ liệu hoạt động dùng chung. SQLite WebAssembly đọc d�
 Bản công khai mặc định lưu đơn và hồ sơ trên trình duyệt. Dùng **Công cụ → Kết nối dữ liệu chung** nếu cần mở cùng dữ liệu trên nhiều thiết bị qua API Vercel và kho SQLite Turso.
 
 - Tài khoản khởi tạo là `admin`. Mật khẩu khởi tạo được cấu hình bằng biến nhạy cảm `CAFE_STAFF_KEY` trên Vercel và lưu riêng trên máy triển khai.
-- Giỏ nháp thuộc tài khoản nhân viên. Khi chuyển máy, đăng nhập cùng tài khoản để tiếp tục từ bản đã đồng bộ gần nhất. Mất mạng được báo trên thanh công cụ. Máy chủ xác nhận ghi giao dịch trước khi có phiếu.
+- Kết nối cùng tài khoản quầy trên từng thiết bị. Giỏ nháp và đơn đã ghi được lưu qua Turso và tự cập nhật giữa các phiên. Trình duyệt nhớ phiên còn hiệu lực khi đóng và mở lại. Khi mất mạng lúc mở, hệ thống tự thử lại kết nối. Khi phiên hết hạn, kết nối lại cùng tài khoản để tiếp tục từ giỏ đã lưu.
+- Thanh công cụ hiển thị khi đang đồng bộ hoặc mất kết nối. Máy chủ xác nhận ghi giao dịch trước khi có phiếu.
 - Hồ sơ VIP, điểm và tổng chi tiêu lưu trong Turso. Thu ngân tạo hồ sơ mới từ mục khách thành viên. Máy chủ cộng điểm một lần cho mỗi đơn.
 - Màn hình quầy chỉ hiển thị thông tin nhận đồ như chip, số tiền và giờ dự kiến. Khi món sẵn sàng, nhân viên dùng bộ phát chip của quầy để rung chip vật lý và xác nhận thu hồi sau khi giao.
 

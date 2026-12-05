@@ -889,7 +889,7 @@
     </dialog>
     <dialog class="item-editor staff-login" id="staffLogin" aria-labelledby="staffLoginTitle">
       <form id="staffLoginForm">
-        <header><div><h2 id="staffLoginTitle">Kết nối dữ liệu chung</h2><p id="staffLoginInfo">Kết nối khi dùng chung dữ liệu trên nhiều thiết bị.</p></div></header>
+        <header><div><h2 id="staffLoginTitle">Kết nối dữ liệu chung</h2><p id="staffLoginInfo">Dùng cùng tài khoản quầy trên các thiết bị. Thiết bị này tự mở lại phiên còn hiệu lực.</p></div></header>
         <div class="ops-form">
           <label class="form-note">Tài khoản<input name="username" required autocomplete="username" /></label>
           <label class="form-note">Mật khẩu<input name="password" type="password" required autocomplete="current-password" /></label>
@@ -897,6 +897,16 @@
         </div>
         <footer><button type="button" class="btn-touch btn-outline" id="demoEntry">Đóng</button><button type="submit" class="btn-touch btn-primary">Kết nối</button></footer>
       </form>
+    </dialog>
+    <dialog class="item-editor staff-login" id="cloudRestore" aria-labelledby="cloudRestoreTitle">
+      <header><h2 id="cloudRestoreTitle">Khôi phục phiên bán hàng</h2></header>
+      <div class="ops-form">
+        <p id="cloudRestoreStatus" role="status">Đang tải giỏ và dữ liệu mới nhất từ quầy…</p>
+        <div class="ops-form-actions">
+          <button id="cloudRestoreReconnect" type="button" class="btn-touch btn-primary" hidden>Kết nối lại</button>
+          <button id="cloudRestoreLocal" type="button" class="btn-touch btn-outline" hidden>Dùng dữ liệu trên máy</button>
+        </div>
+      </div>
     </dialog>
     <div id="startupStatus" class="startup-status" role="status">Đang mở cơ sở dữ liệu…</div>
 
@@ -913,7 +923,7 @@
   <script src="vendor/qrcode.js"></script>
   <script src="counter-view.js?v=16"></script>
   <script src="operations.js?v=19"></script>
-  <script src="cloud-store.js?v=19"></script>
-  <script src="app.js?v=20"></script>
+  <script src="cloud-store.js?v=21"></script>
+  <script src="app.js?v=21"></script>
 </body>
 </html>

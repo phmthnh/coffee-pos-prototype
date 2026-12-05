@@ -2151,7 +2151,7 @@
     }
 
     window.addEventListener('keydown', function (ev) {
-      if ($('itemEditor').open) return;
+      if ($('itemEditor').open || $('cloudRestore').open) return;
       const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toUpperCase() : '';
       const isInputFocused = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 

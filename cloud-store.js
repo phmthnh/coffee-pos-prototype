@@ -3,8 +3,16 @@
   const localHost = ['localhost','127.0.0.1'].includes(location.hostname);
   const endpoint = localHost ? 'http://127.0.0.1:8791' : 'https://coffee-pos-shared-sql.vercel.app';
   const sessionKey = 'cafe-staff-session-v5';
+  const deviceKey = 'quay-ca-phe-connected-device-v1';
+  const reconnectRequired = 'reconnect';
   const $ = id => document.getElementById(id);
-  let token = sessionStorage.getItem(sessionKey) || '';
+  function loadCredential(storage, key) {
+    try { return window[storage].getItem(key) || ''; }
+    catch { return ''; }
+  }
+  const savedDevice = () => loadCredential('localStorage', deviceKey);
+  const remembered = savedDevice();
+  let token = remembered === reconnectRequired ? '' : remembered || loadCredential('sessionStorage', sessionKey);
   let actor;
   let committed;
   let queued = 0;
@@ -21,6 +29,27 @@
     'toggleMenuItemOutOfStock','closeShiftZReport','saveStoreSettings','updateTaxConfig','recordCashDrawerRequest'
   ];
   const roleLabels = { CASHIER:'Thu ngân', BARISTA:'Pha chế', MANAGER:'Quản lý', ADMIN:'Quản trị viên' };
+
+  function rememberDevice() {
+    try {
+      window.localStorage.setItem(deviceKey, token);
+      window.sessionStorage.removeItem(sessionKey);
+    } catch {
+      try { window.sessionStorage.setItem(sessionKey, token); } catch { /* The open page can still work. */ }
+    }
+  }
+
+  function forgetDevice(reconnect = false) {
+    try {
+      const saved = savedDevice();
+      if (!saved || saved === token || !token && saved === reconnectRequired) {
+        if (reconnect) window.localStorage.setItem(deviceKey, reconnectRequired);
+        else window.localStorage.removeItem(deviceKey);
+      }
+    } catch { /* Storage may be blocked. */ }
+    try { window.sessionStorage.removeItem(sessionKey); } catch { /* Storage may be blocked. */ }
+    token = '';
+  }
 
   async function request(route, { method = 'GET', body, authenticated = true, revision } = {}) {
     const response = await fetch(endpoint + '/api/shared?' + new URLSearchParams({ route, ...(revision !== undefined && { revision }) }), {
@@ -104,7 +133,10 @@
 
   function enqueue(name,args,id) {
     queued++;
-    if (queued === 1) lastError = null;
+    if (queued === 1) {
+      lastError = null;
+      window.addEventListener('beforeunload', warnBeforeLeaving);
+    }
     status();
     tail = tail.then(async () => {
       if (lastError) return;
@@ -128,7 +160,10 @@
       actions.toast('Chưa đồng bộ thao tác', failure.message, 'warning');
     }).finally(() => {
       queued--;
-      if (!queued && committed) applySnapshot(committed);
+      if (!queued) {
+        window.removeEventListener('beforeunload', warnBeforeLeaving);
+        if (committed) applySnapshot(committed);
+      }
       status();
     });
   }
@@ -136,6 +171,11 @@
   async function flush() {
     await tail;
     if (lastError) throw lastError;
+  }
+
+  function warnBeforeLeaving(event) {
+    event.preventDefault();
+    event.returnValue = true;
   }
 
   function activate(reply) {
@@ -151,9 +191,11 @@
       actions.modal('Dữ liệu chung', '<p>' + actions.escape(actor.username) + ' · ' + roleLabels[actor.role] + '</p>',
         '<button class="btn-touch btn-outline" type="button" id="logoutCloud">Ngắt kết nối</button>');
       $('logoutCloud').onclick=async () => {
-        try { await flush(); await request('/auth/logout',{method:'POST'}); }
+        $('logoutCloud').disabled = true;
+        try { await flush(); } catch { /* A failed operation does not prevent disconnecting. */ }
+        try { await request('/auth/logout',{method:'POST'}); }
         catch { /* Local logout still clears the credential on this terminal. */ }
-        sessionStorage.removeItem(sessionKey);
+        forgetDevice();
         location.reload();
       };
       return;
@@ -164,6 +206,28 @@
   async function bind(config) {
     actions = config;
     status();
+    const restoring = $('cloudRestore');
+    const reconnect = $('cloudRestoreReconnect');
+    const useLocal = $('cloudRestoreLocal');
+    const restoreStatus = $('cloudRestoreStatus');
+    function showReconnect() {
+      restoreStatus.textContent = 'Phiên đã hết hiệu lực. Kết nối lại để tiếp tục với giỏ đã lưu.';
+      reconnect.hidden = false;
+      useLocal.hidden = false;
+    }
+    restoring.addEventListener('cancel', event => event.preventDefault());
+    useLocal.onclick = () => {
+      forgetDevice();
+      restoring.close();
+      status();
+    };
+    reconnect.onclick = () => {
+      restoring.close();
+      openLogin();
+    };
+    $('staffLogin').addEventListener('close', () => {
+      if (savedDevice() === reconnectRequired && !token && !restoring.open) restoring.showModal();
+    });
     window.openStaffLogin = openLogin;
     $('demoEntry').onclick = () => $('staffLogin').close();
     const form = $('staffLoginForm');
@@ -176,7 +240,7 @@
         const data = Object.fromEntries(new FormData(form));
         const reply = await request('/auth/login',{method:'POST',body:data,authenticated:false});
         token=reply.token;
-        sessionStorage.setItem(sessionKey,token);
+        rememberDevice();
         form.reset();
         $('staffLogin').close();
         activate(reply);
@@ -184,27 +248,44 @@
         $('staffLoginStatus').textContent=failure.message;
       } finally { button.disabled=false; }
     };
-    if (token) {
-      try { activate(await request('/store')); }
-      catch { token=''; sessionStorage.removeItem(sessionKey); }
-    }
     async function poll() {
-      if (polling || document.hidden) return;
-      if (!actor) return;
+      if (polling || document.hidden || !token || queued) return;
+      const activeToken = token;
       polling=true;
       try {
-        if (actor && !queued) await refresh();
-      } catch (failure) {
         if (actor) {
-          online=false;
-          status();
-          if (failure.status===401) {
-            sessionStorage.removeItem(sessionKey);
-            location.reload();
-          }
+          await refresh();
+        } else {
+          const reply = await request('/store');
+          if (token !== activeToken) return;
+          rememberDevice();
+          activate(reply);
+          restoring.close();
+        }
+      } catch (failure) {
+        if (token !== activeToken) return;
+        online=false;
+        status();
+        if (failure.status===401) {
+          forgetDevice(true);
+          if (actor) location.reload();
+          else showReconnect();
+        } else if (!actor) {
+          restoreStatus.textContent = 'Chưa kết nối được. Hệ thống đang tự thử lại.';
+          useLocal.hidden = false;
         }
       } finally { polling=false; }
     }
+    if (token || remembered === reconnectRequired) restoring.showModal();
+    if (remembered === reconnectRequired) showReconnect();
+    window.addEventListener('online', poll);
+    window.addEventListener('focus', poll);
+    document.addEventListener('visibilitychange', poll);
+    window.addEventListener('storage', async event => {
+      if (event.key !== deviceKey || !token || event.newValue === token) return;
+      try { await flush(); } catch { /* Switch after the current requests settle. */ }
+      location.reload();
+    });
     poll();
     setInterval(poll, 2500);
   }

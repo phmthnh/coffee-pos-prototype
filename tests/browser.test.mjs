@@ -157,6 +157,53 @@ test('UI: đăng nhập thực tế và điều hướng theo vai trò', async t
   assert.deepEqual(errors, []);
 });
 
+test('UI: đồng bộ giỏ qua hai phiên và khôi phục sau khi đóng trang lúc mất mạng', async t => {
+  const { account, call, state, visit } = await browserFixture(t);
+  const cashier = await account('CASHIER');
+  const [{ page: first }, { page: second }] = await Promise.all([visit(), visit()]);
+  async function connect(page) {
+    await page.locator('#staffLogin [name=username]').fill(cashier.username);
+    await page.locator('#staffLogin [name=password]').fill(cashier.password);
+    await page.locator('#staffLogin button[type=submit]').click();
+    await page.waitForFunction(() => CafeCloud.isActive());
+  }
+  for (const page of [first, second]) {
+    await page.locator('#workstationUtilities summary').click();
+    await page.locator('#btnAccount').click();
+    await connect(page);
+  }
+  assert.notEqual(await first.evaluate(() => CafeCloud.token()), await second.evaluate(() => CafeCloud.token()));
+  await addItem(first, { note:'Giỏ dùng chung QA' });
+  await second.locator('#posCartItemsList').getByText('Giỏ dùng chung QA', { exact:false }).waitFor();
+
+  const url = second.url();
+  const context = second.context();
+  await second.close();
+  const block = route => route.abort('failed');
+  const urlPattern = 'http://127.0.0.1:8791/**';
+  await context.route(urlPattern, block);
+  const reopened = await context.newPage();
+  reopened.setDefaultTimeout(10000);
+  await reopened.goto(url, { waitUntil:'domcontentloaded' });
+  await reopened.locator('#cloudRestoreStatus').getByText(/Hệ thống đang tự thử lại/).waitFor();
+  assert.equal(await reopened.evaluate(() => CafeCloud.isActive()), false);
+  await addItem(first, { product:'MN-02', note:'Đã ghi trên máy thứ nhất' });
+  await context.unroute(urlPattern, block);
+  await reopened.locator('#posCartItemsList').getByText('Đã ghi trên máy thứ nhất', { exact:false }).waitFor();
+  assert.equal(await reopened.locator('#cloudRestore, #staffLogin').evaluateAll(dialogs => dialogs.some(dialog => dialog.open)), false);
+  await reopened.locator('.cart-item-card', { hasText:'Phin Sữa Đá Highlands' }).getByRole('button', { name:'Tăng số lượng' }).click();
+  await reopened.evaluate(() => FnBSQL.flush());
+  assert.equal((await state(cashier.token)).activeCart.items.find(item => item.itemId === 'MN-01').qty, 2);
+  await first.locator('.cart-item-card', { hasText:'Phin Sữa Đá Highlands' }).locator('.qty-num').getByText('2').waitFor();
+
+  await call('/auth/logout', { token:await reopened.evaluate(() => CafeCloud.token()), body:{} });
+  await reopened.reload({ waitUntil:'domcontentloaded' });
+  await reopened.locator('#cloudRestoreStatus').getByText(/Phiên đã hết hiệu lực/).waitFor();
+  await reopened.locator('#cloudRestoreReconnect').click();
+  await connect(reopened);
+  await reopened.locator('#posCartItemsList').getByText('Đã ghi trên máy thứ nhất', { exact:false }).waitFor();
+});
+
 test('UI: tìm realtime, ghi chú, lưu tạm và giữ giỏ khi mất kết nối', async t => {
   const { account, state, visit } = await browserFixture(t);
   const { token } = await account('CASHIER');
